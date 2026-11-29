@@ -215,9 +215,10 @@ def voms(st):
     nos = list(st.get("gate_nos", []))
     for v in st.get("voms", []):
         flat = [t for t in T if t["seg"] == v["seg"]][0]
-        rows = [t for t in T if t["d0"] >= flat["d1"] - 1e-6][:sc["vom_rows"]]
+        vw = st.get("vom_w", sc["vom_w"])            # スタンドごとに変えられる(東は写真 100 で広い)
+        rows = [t for t in T if t["d0"] >= flat["d1"] - 1e-6][:st.get("vom_rows", sc["vom_rows"])]
         for u in v["us"]:
-            out.append(dict(u0=u - sc["vom_w"] / 2, u1=u + sc["vom_w"] / 2, d0=flat["d1"], d1=rows[-1]["d1"],
+            out.append(dict(u0=u - vw / 2, u1=u + vw / 2, d0=flat["d1"], d1=rows[-1]["d1"],
                             zf=flat["z"], ztop=rows[-1]["z"] + rows[-1]["riser"] + 1.1,
                             no=nos.pop(0) if nos else None))
     return out
