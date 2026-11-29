@@ -9,19 +9,22 @@ from .util import MB, coll
 
 
 def _seat_mesh(name, mat):
-    """背もたれつきの座席 1 脚。前(グラウンド側)は -Y。"""
+    """背もたれつきの座席 1 脚。前(グラウンド側)は -Y。幅 0.36 m(席の間隔 0.42 m との間に 6 cm のすき間。写真 02・100 で
+    1 席ずつ分かれて見える)、背もたれは上へ少しすぼまる。"""
     mb = MB()
     dark = M.get("dark_steel")
-    mb.box(-0.21, 0.21, -0.20, 0.20, 0.38, 0.43, mat)
+    W0 = 0.18
+    mb.box(-W0, W0, -0.20, 0.20, 0.38, 0.43, mat)
     b0, b1 = 0.20, 0.25
     t = 0.07
-    for (z0, z1, s0, s1) in ((0.40, 0.60, 0.0, t * 0.5), (0.60, 0.80, t * 0.5, t)):
-        mb.face(((-0.21, b0 + s0, z0), (0.21, b0 + s0, z0), (0.21, b0 + s1, z1), (-0.21, b0 + s1, z1)), mat)
-        mb.face(((0.21, b1 + s0, z0), (-0.21, b1 + s0, z0), (-0.21, b1 + s1, z1), (0.21, b1 + s1, z1)), mat)
-        for x, fl in ((-0.21, True), (0.21, False)):
-            q = ((x, b0 + s0, z0), (x, b1 + s0, z0), (x, b1 + s1, z1), (x, b0 + s1, z1))
+    for (z0, z1, s0, s1, w0, w1) in ((0.40, 0.60, 0.0, t * 0.5, W0, W0), (0.60, 0.80, t * 0.5, t, W0, W0 - 0.035)):
+        mb.face(((-w0, b0 + s0, z0), (w0, b0 + s0, z0), (w1, b0 + s1, z1), (-w1, b0 + s1, z1)), mat)
+        mb.face(((w0, b1 + s0, z0), (-w0, b1 + s0, z0), (-w1, b1 + s1, z1), (w1, b1 + s1, z1)), mat)
+        for sg, fl in ((-1, True), (1, False)):
+            q = ((sg * w0, b0 + s0, z0), (sg * w0, b1 + s0, z0), (sg * w1, b1 + s1, z1), (sg * w1, b0 + s1, z1))
             mb.face(tuple(reversed(q)) if fl else q, mat)
-    mb.face(((-0.21, b0 + t, 0.80), (0.21, b0 + t, 0.80), (0.21, b1 + t, 0.80), (-0.21, b1 + t, 0.80)), mat)
+    w1 = W0 - 0.035
+    mb.face(((-w1, b0 + t, 0.80), (w1, b0 + t, 0.80), (w1, b1 + t, 0.80), (-w1, b1 + t, 0.80)), mat)
     mb.box(-0.035, 0.035, 0.02, 0.22, 0.0, 0.38, dark)
     c = coll("seat_proto")
     ob = mb.build(name, c)
