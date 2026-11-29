@@ -1305,19 +1305,39 @@ def cf_entrance(c, R=None):
     # 下の部分: 外の面 UO は z 10 まで、そこから下へ斜めに張り出して z 7 で UO + 2.6。下は鉄骨の奥の暗い入口
     mb.face(((UO, -19.0, ZS0), (UO, 19.0, ZS0), (UO + PR, 19.0, ZS1), (UO + PR, -19.0, ZS1)), clad)
     mb.face(((UO + PR, -19.0, ZS1), (UO + PR, 19.0, ZS1), (UO, 19.0, ZS1), (UO, -19.0, ZS1)), steel)
-    mb.box(UO - 2.5, UO, -19.0, 19.0, 0.0, ZS0, M.get("concourse_dark"))
-    # 鉄骨(写真 070・072): 前の縁の柱 3 m ごと、柱の間に X の筋かい、中ほどの横の梁、奥の建物へ戻る斜めの梁、黄と黒のしまの足
-    for k in range(-6, 7):
-        v = k * 3.0
-        mb.bar((UO + PR + 0.4, v, 0.0), (UO + PR - 0.1, v, ZS1), 0.25, 0.25, steel)
-        mb.bar((UO + PR - 0.1, v, ZS1 - 0.3), (UO + 0.2, v, 3.0), 0.18, 0.18, steel)
-        mb.box(UO + PR + 0.1, UO + PR + 0.7, v - 0.3, v + 0.3, 0.0, 1.2, M.get("jingu_ad_yellow"))
-        for q in range(3):
-            mb.box(UO + PR + 0.08, UO + PR + 0.72, v - 0.32, v + 0.32, 0.15 + q * 0.4, 0.3 + q * 0.4, M.get("black"))
-        if k < 6:
-            mb.bar((UO + PR + 0.3, v, 0.8), (UO + PR, v + 3.0, ZS1 - 0.2), 0.14, 0.14, steel)
-            mb.bar((UO + PR + 0.3, v + 3.0, 0.8), (UO + PR, v, ZS1 - 0.2), 0.14, 0.14, steel)
-    mb.box(UO + PR - 0.1, UO + PR + 0.2, -19.0, 19.0, 3.4, 3.7, steel)
+    # 張り出しの下の奥の壁は赤茶(写真 070)。中央の幅 7 m・高さ 3.6 m だけ暗い入口
+    mb.box(UO - 2.5, UO, -19.0, 19.0, 0.0, ZS0, M.get("jingu_terracotta"))
+    mb.box(UO - 0.3, UO + 0.02, -3.5, 3.5, 0.0, 3.6, M.get("concourse_dark"))
+    # 鉄骨(写真 070 の寄り・072): 前の縁に縦の柱 6 m ごと(下 1.6 m は黄色)。柱の足から斜めの材が左右へ V の字に開いて
+    # 張り出しの縁(柱の間の中ほど)を受け、隣の V と上で出会う。斜めの材の下 1.5 m は黄と黒のしま。横の梁 2 段、
+    # 奥の建物へ戻る梁、ゲートの札の後ろの通路の手すり
+    yel, blk = M.get("jingu_ad_yellow"), M.get("black")
+    uf = UO + PR - 0.05
+    for k in range(-3, 4):
+        v = k * 6.0
+        mb.bar((uf, v, 0.0), (uf, v, ZS1), 0.28, 0.28, steel)
+        mb.box(uf - 0.16, uf + 0.16, v - 0.16, v + 0.16, 0.0, 1.6, yel)
+        mb.bar((uf, v, ZS1 - 0.3), (UO + 0.2, v, 3.0), 0.18, 0.18, steel)
+        for sg in (-1, 1):
+            if abs(v + sg * 3.0) > 19.0:
+                continue
+            a = Vector((uf + 0.05, v + sg * 0.25, 0.4))
+            b = Vector((uf + 0.05, v + sg * 3.0, ZS1 - 0.15))
+            mb.bar(tuple(a), tuple(b), 0.2, 0.2, steel)
+            L = (b - a).length
+            n_st = 6                                   # しまの数(下 1.5 m を 25 cm ごとに黄と黒)
+            for q in range(n_st):
+                p0 = a + (b - a) * (q * 0.25 / L)
+                p1 = a + (b - a) * ((q + 1) * 0.25 / L)
+                mb.bar(tuple(p0 + Vector((0.01, 0, 0))), tuple(p1 + Vector((0.01, 0, 0))), 0.22, 0.22, yel if q % 2 == 0 else blk)
+    for z in (3.5, 4.9):
+        mb.box(uf - 0.12, uf + 0.12, -19.0, 19.0, z, z + 0.25, steel)
+    # ゲートの札の後ろの通路(写真 070: 中央の 16 m に手すりの格子)
+    for z in (4.35, 5.55):
+        mb.bar((UO + PR - 0.8, -8.5, z), (UO + PR - 0.8, 8.5, z), 0.06, 0.06, steel)
+    for q in range(22):
+        v = -8.4 + q * 0.8
+        mb.bar((UO + PR - 0.8, v, 4.35), (UO + PR - 0.8, v, 5.55), 0.04, 0.04, steel)
     # 板張りの横の目地(写真 072 で塔の面に 2.4 m ごと)
     for k in range(1, 8):
         z = ZS0 + 2.4 * k
