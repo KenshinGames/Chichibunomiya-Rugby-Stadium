@@ -189,6 +189,14 @@ def rays(step=0.5):
         w = min(1.0, max(0.0, (47.0 - phi) / 4.0))
         if w > 0:
             ri_s[k] = w * _fence_hit(th, 0.35) + (1 - w) * ri_s[k]
+    # 本塁のまわり(u < 8 m)は、写真 040 で客席の前の縁が模型より 1〜3 m 奥(ベンチの前の縁と本塁の後ろの壁から。
+    # 壁は u −17.5〜−20 m)。u 8 m から −2 m にかけてなめらかに 2 m 外へ下げる(段差を作らない)
+    for k in range(n):
+        if ri_s[k] is None:
+            continue
+        u, v = to_uv(*P(k * step, ri_s[k])[:2])
+        t = min(1.0, max(0.0, (8.0 - u) / 10.0))
+        ri_s[k] += 2.0 * t * t * (3 - 2 * t)
     # 両翼のポールの前後(本塁から見て 38〜62 度)は、内野席の前の壁がポールへ寄っていく所で、ブルペンのくぼみと
     # フェンスへのつなぎで波打つので、σ 4 度でもう一度ならす(写真 308 では前の壁はひと続きのなめらかな線)
     ri_w = _gauss(ri_s, 4.0 / step)
@@ -199,16 +207,6 @@ def rays(step=0.5):
         phi = abs(math.degrees(math.atan2(v, u)))
         wz = min(1.0, max(0.0, min(phi - 38.0, 62.0 - phi) / 4.0))
         ri_s[k] = wz * ri_w[k] + (1 - wz) * ri_s[k]
-    # ベンチはネット裏の席の両脇で客席に切り込んでいる(写真 040)。ベンチの所だけ客席の前の縁を外へ下げる
-    polys = [dugout_poly(sg, 0.4) for sg in (-1, 1)]
-    for k in range(n):
-        if ri_s[k] is None:
-            continue
-        # 前の縁の 6 m 手前から 12 m 奥までで、ベンチの範囲を通るなら、その奥の縁まで客席を下げる
-        hit = [r for r in [ri_s[k] - 6 + 0.25 * q for q in range(73)]
-               if any(_inside(to_uv(*P(k * step, r)[:2]), pg) for pg in polys)]
-        if hit:
-            ri_s[k] = max(ri_s[k], max(hit) + 0.25)
     out = []
     for k, x in enumerate(raw):
         if not x:
@@ -539,10 +537,11 @@ def stands(c):
         # 前の壁(グラウンドから最前列まで)
         z0a, z0b = ra[0][2] if ra else 1.0, rb[0][2] if rb else 1.0
         fa, fb = a["ri"], b["ri"]
-        mb.face((P(ta, fa, 0.0), P(tb, fb, 0.0), P(tb, fb, z0b + 0.9), P(ta, fa, z0a + 0.9)), pad)
-        mb.face((P(ta, fa, z0a + 0.9), P(tb, fb, z0b + 0.9), P(tb, fb + 0.3, z0b + 0.9), P(ta, fa + 0.3, z0a + 0.9)), conc)
-        # 最前の通路
-        mb.face((P(ta, fa + 0.3, z0a - 0.4), P(tb, fb + 0.3, z0b - 0.4), P(tb, fb + 1.0, z0b - 0.4), P(ta, fa + 1.0, z0a - 0.4)), conc)
+        if not _in_dug(to_uv(*P((ta + tb) / 2, (fa + fb) / 2 + 1.0)[:2])):      # ベンチの前は壁を作らない
+            mb.face((P(ta, fa, 0.0), P(tb, fb, 0.0), P(tb, fb, z0b + 0.9), P(ta, fa, z0a + 0.9)), pad)
+            mb.face((P(ta, fa, z0a + 0.9), P(tb, fb, z0b + 0.9), P(tb, fb + 0.3, z0b + 0.9), P(ta, fa + 0.3, z0a + 0.9)), conc)
+            # 最前の通路
+            mb.face((P(ta, fa + 0.3, z0a - 0.4), P(tb, fb + 0.3, z0b - 0.4), P(tb, fb + 1.0, z0b - 0.4), P(ta, fa + 1.0, z0a - 0.4)), conc)
         prev_z = (z0a - 0.4, z0b - 0.4)
         for k in range(m):
             (d0a, d1a, za, ka), (d0b, d1b, zb, kb) = ra[k], rb[k]
@@ -554,6 +553,10 @@ def stands(c):
                     zta, ztb = ra[m - 1][2], rb[m - 1][2]
                     mb.face((P(ta, r0a, za), P(tb, r0b, zb), P(tb, a["ri"] + ra[m - 1][1], ztb), P(ta, a["ri"] + ra[m - 1][1], zta)), black)
                 prev_z = (za, zb) if k == 0 else prev_z
+                continue
+            # ベンチ(写真 040)の箱の中に入る段は作らない(箱が前の段をおおう。前の縁は動かさないので隣と列がずれない)
+            if _in_dug(to_uv(*P((ta + tb) / 2, (r0a + r1a + r0b + r1b) / 4)[:2])):
+                prev_z = (za, zb)
                 continue
             mb.face((P(ta, r0a, prev_z[0]), P(tb, r0b, prev_z[1]), P(tb, r0b, zb), P(ta, r0a, za)), black if bs else conc)
             mb.face((P(ta, r0a, za), P(tb, r0b, zb), P(tb, r1b, zb), P(ta, r1a, za)),
@@ -636,7 +639,8 @@ def stands(c):
                 while acc < L:
                     t = acc / L
                     th = ta + (tb - ta) * t
-                    if not any(abs(((th - ath + 180) % 360) - 180) * math.pi / 180 * rr < AISLE_W / 2 + 0.2 for ath in aisles):
+                    if not any(abs(((th - ath + 180) % 360) - 180) * math.pi / 180 * rr < AISLE_W / 2 + 0.2 for ath in aisles) \
+                            and not _in_dug(to_uv(*(pa + seg * t)[:2])):
                         p = pa + seg * t
                         seats.append((p.x, p.y, p.z))
                         rots.append(rot)
@@ -761,8 +765,8 @@ def fence(c, R):
 
 
 # ---------------------------------------------------------------- 外壁のアーチ
-# ベンチ(写真 040 の 2 点を地面へ投げ戻した位置): グラウンド側の縁 A→B、外へ DUG_W(u, v は本塁の座標。三塁側 v > 0)
-DUG_A, DUG_B, DUG_W = (-4.3, 24.9), (-20.0, 14.3), 3.0
+# ベンチ(写真 040 の屋根の前の縁 z 1.4 の 2 点を地面へ投げ戻した位置): グラウンド側の縁 A→B、外へ DUG_W(u, v は本塁の座標。三塁側 v > 0)
+DUG_A, DUG_B, DUG_W = (-2.4, 26.0), (-20.5, 14.4), 3.0
 
 
 def dugout_poly(sgn, extra=0.0):
@@ -782,6 +786,16 @@ def _inside(pt, poly):
         if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
             c = not c
     return c
+
+
+_DUG_POLYS = None
+
+
+def _in_dug(uv):
+    global _DUG_POLYS
+    if _DUG_POLYS is None:
+        _DUG_POLYS = [dugout_poly(sg, 0.3) for sg in (-1, 1)]
+    return any(_inside(uv, pg) for pg in _DUG_POLYS)
 
 
 CF_HALF = 19.6   # 外野中央の入口の棟の半幅(PLATEAU の両脇の棟 v ±19 m)。この区間は外壁と外野の網を作らない
@@ -1384,18 +1398,18 @@ def dugouts_and_nets(c, R):
             u = a * S2 - off * S2
             v = sgn * (a * S2 + off * S2)
             return (u, v, z)
-        # 写真 040: ネット裏の席の両脇。グラウンド側の縁は (u -4.3, v ±24.9) から (u -20, v ±14.3)(写真の 2 点を地面へ
+        # 写真 040: ネット裏の席の両脇。グラウンド側の縁は DUG_A → DUG_B(写真の 2 点を地面へ
         # 投げ戻した位置)、幅 3 m で外へ。屋根はグラウンドの方へ下がる青い板(前 1.4 m、後ろ 2.6 m)
         quad = lambda pts: pts if sgn > 0 else pts[::-1]
         A, B, Bo, Ao = dugout_poly(sgn)
         du, dv = A[0] - B[0], A[1] - B[1]
         Ln = math.hypot(du, dv)
         ou, ov = -dv / Ln * sgn, du / Ln * sgn            # 外向き(グラウンドから離れる)
-        mb.face(quad([(B[0], B[1], 1.4), (A[0], A[1], 1.4), (Ao[0], Ao[1], 2.6), (Bo[0], Bo[1], 2.6)]), blue)
+        mb.face(quad([(B[0], B[1], 1.4), (A[0], A[1], 1.4), (Ao[0], Ao[1], 3.0), (Bo[0], Bo[1], 3.0)]), blue)
         mb.face(quad([(B[0], B[1], 1.4), (B[0], B[1], -0.6), (A[0], A[1], -0.6), (A[0], A[1], 1.4)])[::-1], dark)
         mb.face(quad([(B[0], B[1], 1.4), (A[0], A[1], 1.4), (A[0] - ou * 0.08, A[1] - ov * 0.08, 1.15), (B[0] - ou * 0.08, B[1] - ov * 0.08, 1.15)]), blue)
         for (P0, P1, k) in ((A, Ao, 1), (B, Bo, -1)):
-            mb.face(quad([(P0[0], P0[1], -0.6), (P1[0], P1[1], -0.6), (P1[0], P1[1], 2.6), (P0[0], P0[1], 1.4)])[::k], blue)
+            mb.face(quad([(P0[0], P0[1], -0.6), (P1[0], P1[1], -0.6), (P1[0], P1[1], 3.0), (P0[0], P0[1], 1.4)])[::k], blue)
         # 前の手すり(白)
         mb.bar((B[0] - ou * 0.3, B[1] - ov * 0.3, 1.0), (A[0] - ou * 0.3, A[1] - ov * 0.3, 1.0), 0.05, 0.05, white)
         dugout_roofs.append((A, B, (ou, ov)))
@@ -1410,9 +1424,9 @@ def dugouts_and_nets(c, R):
         Ln = math.hypot(du, dv)
         xw = Vector((du / Ln * U[0] + dv / Ln * V[0], du / Ln * U[1] + dv / Ln * V[1], 0.0))
         ow = Vector((ou * U[0] + ov * V[0], ou * U[1] + ov * V[1], 0.0))
-        n = (-ow * 1.2 + Vector((0, 0, 3.0))).normalized()
+        n = (-ow * 1.6 + Vector((0, 0, 3.0))).normalized()
         upv = n.cross(xw).normalized()
-        mid = Vector(W((A[0] + B[0]) / 2 + ou * 1.5, (A[1] + B[1]) / 2 + ov * 1.5, 2.0)) + n * 0.03
+        mid = Vector(W((A[0] + B[0]) / 2 + ou * 1.5, (A[1] + B[1]) / 2 + ov * 1.5, 2.2)) + n * 0.03
         text_obj("jingu_dugout_" + ("r" if name == "AOBA" else "l"), name, 1.5, M.get("text_white"), c, mid, n,
                  jp=not name.isascii(), max_width=Ln * 0.75, up=tuple(upv))
     # バックネットと屋根からの網: 本塁の後ろの放射の前の縁から屋根の前の縁まで
