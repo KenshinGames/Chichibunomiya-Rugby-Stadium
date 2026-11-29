@@ -122,8 +122,8 @@ def rays(step=0.5):
                 continue
             dy = (y[3] if y[3] else y[1]) - y[0]
             for r, z in y[2]:
-                if y[3] is not None and r >= y[3]:
-                    continue
+                if (y[3] is not None and r >= y[3]) or z > 15.5:
+                    continue                   # 本塁の後ろの建物と、中堅のスコアボード(27 m)は客席の断面に入れない
                 b = min(NBIN - 1, max(0, int((r - y[0]) / dy * NBIN)))
                 acc[b][0] += z
                 acc[b][1] += 1
@@ -573,7 +573,7 @@ def outer_wall(c, R):
         runs[0] = runs[-1] + runs[0]
         runs.pop()
     mb = MB()
-    BAY, AW, ZS = 5.6, 3.9, 3.0
+    BAY = 5.6
     for run in runs:
         # 弧の長さで BAY ごとに区切る
         pts = [run[0]]
@@ -596,6 +596,10 @@ def outer_wall(c, R):
                 xf[0][i], xf[1][i], xf[2][i] = col
             xf = Matrix.Translation(p0) @ xf
             b = MB(xf)
+            mu, mv = to_uv((p0.x + p1.x) / 2, (p0.y + p1.y) / 2)
+            inf = abs(mv) > mu * 0.95 - 4.0
+            # 内野は 2 層分の高いアーチと中ほどの灰色の床の帯(写真 312)、外野は 1 層のアーチと奥の格子の窓(写真 068)
+            AW, ZS = (3.6, 7.6) if inf else (3.9, 3.0)
             xa, xb = (L - AW) / 2, (L + AW) / 2
             za = ZS + AW / 2
             # 壁の面(アーチの穴あき)。外向き = 局所 +Y
@@ -604,16 +608,21 @@ def outer_wall(c, R):
             outline = [(0, 0, 0), (xa, 0, 0)] + [(xa, 0, ZS)] + arc[1:-1] + [(xb, 0, ZS), (xb, 0, 0), (L, 0, 0), (L, 0, ztr), (0, 0, ztl)]
             b.face(list(reversed(outline)), wall)
             # アーチの奥(0.9 m 内)と側面・天井
-            dep = -0.9
+            dep = -2.2 if inf else -0.9
             b.face(((xa, dep, 0), (xb, dep, 0), (xb, dep, za), (xa, dep, za)), inner)
             b.face(((xa, 0, 0), (xa, dep, 0), (xa, dep, ZS), (xa, 0, ZS)), wall)
             b.face(((xb, dep, 0), (xb, 0, 0), (xb, 0, ZS), (xb, dep, ZS)), wall)
             for i in range(12):
                 p, q = arc[i], arc[i + 1]
                 b.face(((p[0], 0, p[2]), (p[0], dep, p[2]), (q[0], dep, q[2]), (q[0], 0, q[2])), wall)
-            # 奥の格子の窓(写真 068: 腰壁の上に縦格子)
-            b.box(xa + 0.4, xb - 0.4, dep + 0.02, dep + 0.08, 1.2, 2.7, grille)
-            b.box(xa + 0.2, xb - 0.2, dep + 0.02, dep + 0.25, 1.05, 1.15, ledge)
+            if inf:
+                # 中ほどの床の帯(灰色のコンクリート、少し外へ出る)と奥の通路の天井
+                b.box(xa, xb, dep, 0.15, 3.9, 4.5, ledge)
+                b.box(xa + 0.3, xb - 0.3, dep + 0.02, dep + 0.08, 5.2, 6.6, grille)
+            else:
+                # 奥の格子の窓(写真 068: 腰壁の上に縦格子)
+                b.box(xa + 0.4, xb - 0.4, dep + 0.02, dep + 0.08, 1.2, 2.7, grille)
+                b.box(xa + 0.2, xb - 0.2, dep + 0.02, dep + 0.25, 1.05, 1.15, ledge)
             # 上の縁の笠木と、アーチの上の細い帯
             b.box(-0.02, L + 0.02, -0.1, 0.18, ztl - 0.15, ztl + 0.05, ledge)
             mb.v.extend(b.v)
@@ -883,8 +892,8 @@ def scoreboard(c):
 
 # ---------------------------------------------------------------- 照明塔
 def towers(c):
-    """照明塔 6 基(写真 060・040): 白い 2 本の円柱が上で球場の側へ曲がり、白い格子の枠に投光器が並ぶ。
-    枠は幅 16 m・高さ 9 m(写真 060 の円柱の太さとの比)、灯具は 6 段 × 12 列。夜は光る。"""
+    """照明塔 6 基(写真 060・312・040): 白い 2 本の円柱が上で直角に曲がって球場の側へ水平の腕を伸ばし、
+    腕の先に白い格子の枠と投光器。枠は幅 16 m・高さ 9 m、腕は 6 m(写真の円柱の太さとの比)、灯具は 6 段 × 12 列。夜は光る。"""
     from .lights import _lens, _area
     white = M.get("white_steel")
     lens = _lens()
@@ -894,30 +903,41 @@ def towers(c):
         d = Vector((C[0] - hx, C[1] - hy, 0)).normalized()
         side = Vector((-d.y, d.x, 0))
         head = Vector((hx, hy, 0))
-        base = head - d * 3.0
+        ARM = 6.0                # 水平の腕の長さ(写真 312 の円柱の太さとの比)
+        RB = 1.5                 # 曲がりの半径
+        base = head - d * (RB + ARM - 0.6)
         zc = TOWER_HEAD_Z
-        zb = zc - 4.5           # 枠の下端
+        z_arm = zc - 4.5         # 腕の高さ = 枠の下端
         for s in (-3.6, 3.6):
             b0 = base + side * s
-            mb.cyl(b0, b0 + Vector((0, 0, zb - 3.2)), 0.62, white, n=14, r1=0.55)
-            # 曲がり(半径 2.6 m の四半円で球場の側へ)
-            prev = b0 + Vector((0, 0, zb - 3.2))
+            mb.cyl(b0, b0 + Vector((0, 0, z_arm - RB)), 0.62, white, n=14, r1=0.55)
+            prev = b0 + Vector((0, 0, z_arm - RB))
             for k in range(1, 7):
                 a = math.pi / 2 * k / 6
-                p = b0 + Vector((0, 0, zb - 3.2)) + d * (2.6 - 2.6 * math.cos(a)) + Vector((0, 0, 2.6 * math.sin(a)))
+                p = b0 + Vector((0, 0, z_arm - RB)) + d * (RB - RB * math.cos(a)) + Vector((0, 0, RB * math.sin(a)))
                 mb.cyl(prev, p, 0.55, white, n=14)
                 prev = p
-            # 中ほどの丸い足場(写真 060)
-            for zz in (zb - 14.0,):
-                for k in range(12):
-                    a0, a1 = 2 * math.pi * k / 12, 2 * math.pi * (k + 1) / 12
-                    p0 = b0 + Vector((math.cos(a0) * 1.4, math.sin(a0) * 1.4, zz))
-                    p1 = b0 + Vector((math.cos(a1) * 1.4, math.sin(a1) * 1.4, zz))
-                    mb.face((b0 + Vector((math.cos(a0) * 0.6, math.sin(a0) * 0.6, zz)), p0, p1,
-                             b0 + Vector((math.cos(a1) * 0.6, math.sin(a1) * 0.6, zz))), M.get("grey_steel"))
-                    mb.bar(p0 + Vector((0, 0, 1.0)), p1 + Vector((0, 0, 1.0)), 0.05, 0.05, white)
+            mb.cyl(prev, prev + d * (ARM + 0.4), 0.5, white, n=14)
+            # 中ほどの丸い足場(写真 060・312)
+            zz = z_arm - 14.0
+            for k in range(12):
+                a0, a1 = 2 * math.pi * k / 12, 2 * math.pi * (k + 1) / 12
+                p0 = b0 + Vector((math.cos(a0) * 1.4, math.sin(a0) * 1.4, zz))
+                p1 = b0 + Vector((math.cos(a1) * 1.4, math.sin(a1) * 1.4, zz))
+                mb.face((b0 + Vector((math.cos(a0) * 0.6, math.sin(a0) * 0.6, zz)), p0, p1,
+                         b0 + Vector((math.cos(a1) * 0.6, math.sin(a1) * 0.6, zz))), M.get("grey_steel"))
+                mb.bar(p0 + Vector((0, 0, 1.0)), p1 + Vector((0, 0, 1.0)), 0.05, 0.05, white)
+        # 2 本の腕をつなぐ格子(写真 312)
+        a0 = base + d * RB + Vector((0, 0, z_arm))
+        for q in range(0, 7):
+            pa = a0 + d * q
+            mb.bar(pa - side * 3.6, pa + side * 3.6, 0.15, 0.15, white)
+            if q < 6:
+                mb.bar(pa - side * 3.6, pa + d + side * 3.6, 0.08, 0.08, white)
+        fc0 = base + d * (RB + ARM - 0.6) + Vector((0, 0, z_arm))
+        zb = z_arm
         # 枠: 外の四角、縦材 2 m ごと、横材は灯具の段ごと、X の斜材
-        fc = base + d * 2.6 + Vector((0, 0, zb))
+        fc = fc0
         W2, H = 8.0, 9.0
         corners = []
         for s in (-W2, W2):
@@ -1024,6 +1044,63 @@ def dugouts_and_nets(c, R):
     tm.build("jingu_top_nets", c)
 
 
+def extras(c, R):
+    """内野の前の壁の広告(架空、写真 308)、三塁側の内野スタンドの上のブロックの記号の札(写真 308 の Q〜X)、正面の夜の明かり。"""
+    from .lights import _area
+    white = M.get("white_paint")
+    acc = 4.0
+    k = 0
+    seq = []
+    for x in R:
+        if not x or x["kind"] == "front" or not _is_infield(x["theta"], x["ri"] + 1):
+            acc = 4.0
+            continue
+        acc += math.radians(0.5) * x["ri"]
+        if acc >= 10.0:
+            acc = 0.0
+            p = Vector(P(x["theta"], x["ri"] - 0.03, 0.0))
+            nrm = (Vector((C[0], C[1], 0)) - p)
+            nrm.z = 0
+            nrm.normalize()
+            name = FENCE_ADS[(k * 5 + 3) % len(FENCE_ADS)]
+            text_obj("jingu_inad_%02d" % k, name, 0.5, white, c, p + Vector((0, 0, 1.15)), nrm, jp=not name.isascii(), max_width=7.0)
+            k += 1
+    # ブロックの記号: 三塁側(+v)の縦通路の上。レフトの角の端が X、本塁へ向かって 1 字ずつ戻る(写真 308)
+    ths = [th for th in _aisle_thetas(R)]
+    tops = []
+    for th in ths:
+        x = R[int(round(th / 0.5)) % len(R)]
+        if not x or x["kind"] == "front":
+            continue
+        q = P(th, x["ro"] - 0.6)
+        u, v = to_uv(q[0], q[1])
+        if v > 0 and v > u * 0.95 - 4:
+            tops.append((u, th, x))
+    tops.sort(key=lambda t: -t[0])
+    sm = MB()
+    letters = "XWVUTSRQPONMLKJ"
+    for i, (u, th, x) in enumerate(tops[:len(letters)]):
+        zt = x["zf"](x["depth"] - 1.2) + 1.1
+        p = Vector(P(th, x["ro"] - 0.45, zt))
+        nrm = (Vector((C[0], C[1], zt)) - p)
+        nrm.z = 0
+        nrm.normalize()
+        side = Vector((-nrm.y, nrm.x, 0))
+        quad = [p - side * 0.55, p + side * 0.55, p + side * 0.55 + Vector((0, 0, 1.1)), p - side * 0.55 + Vector((0, 0, 1.1))]
+        sm.face(quad if side.cross(nrm).z < 0 else quad[::-1], M.get("sign_blue"))
+        text_obj("jingu_blk_%s" % letters[i], letters[i], 0.7, white, c, p + nrm * 0.03 + Vector((0, 0, 0.55)), nrm)
+    sm.build("jingu_block_signs", c)
+    # 正面の夜: 外壁を下から照らす面の光と、看板の光
+    F = sorted([x for x in R if x and x["kind"] == "front"], key=lambda x: x["theta"])
+    if F:
+        nc = coll("night_lights")
+        for j, f in enumerate((0.2, 0.5, 0.8)):
+            x = F[int(f * (len(F) - 1))]
+            loc = Vector(P(x["theta"], x["ro"] + 9.0, 2.5))
+            tgt = Vector(P(x["theta"], x["ro"], 11.0))
+            _area("jingu_facade_light_%d" % j, nc, loc, tgt - loc, 14.0, 4.0, 9.0e3, spread=110.0)
+
+
 def build(c):
     field(c)
     R = stands(c)
@@ -1033,3 +1110,4 @@ def build(c):
     scoreboard(c)
     towers(c)
     dugouts_and_nets(c, R)
+    extras(c, R)
