@@ -551,6 +551,14 @@ def fence(c, R):
 
 
 # ---------------------------------------------------------------- 外壁のアーチ
+CF_HALF = 19.6   # 外野中央の入口の棟の半幅(PLATEAU の両脇の棟 v ±19 m)。この区間は外壁と外野の網を作らない
+
+
+def _in_cf(x):
+    mu, mv = to_uv(*P(x["theta"], x["ro"])[:2])
+    return mu > 120.0 and abs(mv) < CF_HALF
+
+
 def outer_wall(c, R):
     """外壁: 赤茶の塗り壁に、1 階の高さのアーチが並ぶ(写真 068・060・063)。アーチの奥に格子の窓。正面の建物の所は除く。"""
     wall = M.get("jingu_terracotta")
@@ -560,7 +568,7 @@ def outer_wall(c, R):
     # 外周の点列(θ の順)。正面と切れ目で分ける
     runs, cur = [], []
     for x in R:
-        if not x or x["kind"] == "front":
+        if not x or x["kind"] == "front" or _in_cf(x):
             if cur:
                 runs.append(cur)
             cur = []
@@ -743,6 +751,9 @@ def front_building(c, R):
     _facade(c, F)
 
 
+SLAB_OUT, SLAB_Z0, SLAB_Z1 = 1.9, 3.9, 4.9   # 正面 1 階の上のひさしの帯(写真 064 の比からの推定)
+
+
 def _facade(c, F):
     """正面の外壁(写真 064): 灰色の柱と床の帯の格子に、れんがの板と横長の窓。1 階に TICKETS、上に施設名の看板。"""
     grey = M.get("jingu_facade_grey")
@@ -763,6 +774,7 @@ def _facade(c, F):
         pts.append(F[-1])
     floors = [(0.0, 4.6), (4.6, 8.2), (8.2, 11.8), (11.8, 15.4)]
     nb = len(pts) - 1
+    chord = [Vector(P(a["theta"], a["ro"])) for a in pts]
     for i, (a, b) in enumerate(zip(pts, pts[1:])):
         pa, pb = Vector(P(a["theta"], a["ro"])), Vector(P(b["theta"], b["ro"]))
         L = (pb - pa).length
@@ -777,8 +789,9 @@ def _facade(c, F):
         # 柱(外へ 0.35 m 出る)
         for x0 in (0.0, L - 0.7) if i == nb - 1 else (0.0,):
             b_.box(x0, x0 + 0.7, 0.0, 0.35, 0.0, FACADE_TOP - 2.6, grey)
-        # 1 階: 灰色の壁
+        # 1 階: 灰色の壁と、その上で外へ 1.9 m 張り出す灰色のひさしの帯(写真 064。TICKETS はこの帯の前の面)
         b_.face(((0, 0, 0), (L, 0, 0), (L, 0, 4.6), (0, 0, 4.6))[::-1], grey)
+        b_.box(-0.02, L + 0.02, 0.0, SLAB_OUT, SLAB_Z0, SLAB_Z1, grey)
         # 2〜4 階: 床の帯 0.7 m、その上にれんがの腰壁と窓。窓の有無は柱の間ごとに交互(写真 064 の並び)
         for (z0, z1) in floors[1:]:
             b_.box(0, L, 0.0, 0.2, z0, z0 + 0.7, grey)
@@ -817,19 +830,61 @@ def _facade(c, F):
             M.get("jingu_signboard"))
     sm.build("jingu_signboard", c)
     text_obj("jingu_name", "明治神宮野球場", 1.5, M.get("text_white"), c, q + nrm * 0.05, nrm, jp=True, max_width=15.5)
-    text_obj("jingu_tickets", "TICKETS", 1.1, M.get("sign_blue"), c, p + nrm * 0.0 + Vector((0, 0, 3.6)) - side * 7.0, nrm,
-             max_width=9.0)
-    # 1 階の切符売り場(白いシャッターと青いひさし)
+    # TICKETS: 紺の太い文字を、ひさしの帯の前の面に(写真 064)
+    # 壁の面は柱の点を結ぶ折れ線なので、中央の放射の線と折れ線の交点を壁の位置にする(弧の上だと 0.2 m 浮く)
+    pw = Vector(P(th, mid["ro"], 0.0))
+    fl = 1 if side.cross(nrm).z > 0 else -1
+    cc = Vector((C[0], C[1], 0.0))
+    dd = (pw - cc).normalized()
+    for a, b in zip(chord, chord[1:]):
+        e = b - a
+        den = dd.x * e.y - dd.y * e.x
+        if abs(den) < 1e-9:
+            continue
+        t = ((a.x - cc.x) * e.y - (a.y - cc.y) * e.x) / den
+        k = ((a.x - cc.x) * dd.y - (a.y - cc.y) * dd.x) / den
+        if 0.0 <= k <= 1.0 and t > 0:
+            pw = cc + dd * t
+            # 1 階の札は壁の面に平行に貼る(放射の向きは壁の法線から 25 度ほどずれる)
+            nrm = Vector((e.y, -e.x, 0.0)).normalized()
+            if nrm.dot(dd) < 0:
+                nrm = -nrm
+            side = Vector((-nrm.y, nrm.x, 0.0))     # 上の看板と同じ向きの決め方
+            break
+    text_obj("jingu_tickets", "TICKETS", 0.85, M.get("jingu_navy"), c,
+             pw + nrm * (SLAB_OUT + 0.01) + Vector((0, 0, (SLAB_Z0 + SLAB_Z1) / 2)) - side * 6.0, nrm, max_width=8.6)
+    # 切符売り場: ひさしの下に壁と同じ面で、青い帯(白い小さな文字)と白いシャッター 3 枚
     tb = MB()
-    o = p - side * 7.0
+    o = pw - side * 6.0 + nrm * 0.03
     for k in range(3):
-        a0 = o + side * (-4.5 + 3.0 * k)
-        tb.face([a0, a0 + side * 2.9, a0 + side * 2.9 + Vector((0, 0, 2.6)), a0 + Vector((0, 0, 2.6))][::(1 if side.cross(nrm).z > 0 else -1)],
-                M.get("shutter_white"))
-    tb.face([o - side * 4.8 + Vector((0, 0, 2.9)), o + side * 4.8 + Vector((0, 0, 2.9)),
-             o + side * 4.8 + nrm * 1.4 + Vector((0, 0, 2.9)), o - side * 4.8 + nrm * 1.4 + Vector((0, 0, 2.9))][::(1 if side.cross(nrm).z > 0 else -1)],
-            M.get("sign_blue"))
+        a0 = o + side * (-4.4 + 2.95 * k)
+        tb.face([a0, a0 + side * 2.85, a0 + side * 2.85 + Vector((0, 0, 2.7)), a0 + Vector((0, 0, 2.7))][::fl], M.get("shutter_white"))
+    blue0 = o + nrm * 0.25
+    tb.face([blue0 - side * 4.6 + Vector((0, 0, 3.0)), blue0 + side * 4.6 + Vector((0, 0, 3.0)),
+             blue0 + side * 4.6 + Vector((0, 0, SLAB_Z0)), blue0 - side * 4.6 + Vector((0, 0, SLAB_Z0))][::fl], M.get("sign_blue"))
+    tb.face([o - side * 4.6 + Vector((0, 0, 3.0)), o + side * 4.6 + Vector((0, 0, 3.0)),
+             blue0 + side * 4.6 + Vector((0, 0, 3.0)), blue0 - side * 4.6 + Vector((0, 0, 3.0))][::-fl], M.get("sign_blue"))
+    # 左の暗い入口(写真 064 の切符売り場の左)
+    d0 = pw - side * 13.0 + nrm * 0.03
+    tb.face([d0, d0 + side * 3.2, d0 + side * 3.2 + Vector((0, 0, 3.0)), d0 + Vector((0, 0, 3.0))][::fl], M.get("concourse_dark"))
     tb.build("jingu_ticket_box", c)
+    text_obj("jingu_ticket_label", "チケットボックス", 0.28, M.get("text_white"), c,
+             blue0 + nrm * 0.02 + Vector((0, 0, 3.45)), nrm, jp=True, max_width=4.0)
+    # 丸い球場の札(白い縁に緑の球場図)と、両脇の青い矢印の板(ゲートの番号)。ひさしの帯の前、TICKETS の左
+    gm = MB()
+    g0 = pw + nrm * (SLAB_OUT + 0.06) - side * 12.6 + Vector((0, 0, SLAB_Z1 + 0.2))
+    for i2 in range(24):
+        a0, a1 = 2 * math.pi * i2 / 24, 2 * math.pi * (i2 + 1) / 24
+        for (rad, mat, dn) in ((1.0, "sign_white", 0.0), (0.72, "jingu_turf", 0.02)):
+            q0 = g0 + nrm * dn
+            gm.face([q0, q0 + side * rad * math.cos(a0) + Vector((0, 0, rad * math.sin(a0))),
+                     q0 + side * rad * math.cos(a1) + Vector((0, 0, rad * math.sin(a1)))][::fl], M.get(mat))
+    for sg in (-1, 1):
+        a = g0 - Vector((0, 0, 0.5))
+        pts = [a + side * sg * 1.2, a + side * sg * 2.9, a + side * sg * 3.4 + Vector((0, 0, 0.4)),
+               a + side * sg * 2.9 + Vector((0, 0, 0.8)), a + side * sg * 1.2 + Vector((0, 0, 0.8))]
+        gm.face(pts[::fl * sg], M.get("sign_blue"))
+    gm.build("jingu_front_gate_sign", c)
 
 
 # ---------------------------------------------------------------- スコアボード
@@ -844,8 +899,7 @@ def scoreboard(c):
     dark = M.get("screen_frame")
     blk = M.get("black")
     led_bg = M.emissive("jingu_led_bg", M.srgb(10, 12, 14), 0.0, 0.0, base=M.srgb(8, 9, 10))
-    # 背面の構造(灰色の箱。写真 068 の後ろの塔)
-    mb.box(U0 + 0.4, U0 + 6.5, -14.5, 14.5, 9.0, 27.0, M.get("jingu_board_back"))
+    # 背面の構造は cf_entrance()(外野中央の入口の棟)
     mb.box(U0, U0 + 0.4, -14.3, 14.3, 14.2, 27.0, dark)
     mb.box(U0 - 0.06, U0, -13.6, 13.6, 14.7, 26.7, led_bg)
     # 下の広告の帯と、その下の黒い壁(バックスクリーンの上)
@@ -888,6 +942,78 @@ def scoreboard(c):
         z = 25.4 - k * 1.15
         text_obj("jingu_sb_l%d" % k, names_l[k], 0.7, led_w, c, Vector(W(U0 - 0.1, 8.4, z)), nrm, jp=True, max_width=3.6)
         text_obj("jingu_sb_r%d" % k, names_r[k], 0.7, led_w, c, Vector(W(U0 - 0.1, -8.4, z)), nrm, jp=True, max_width=3.6)
+
+
+def cf_entrance(c, R=None):
+    """スコアボードの裏の「外野中央」の入口の棟(写真 070・072、2019 年)。PLATEAU: 高い所は u 150.8〜154・幅 27.6 m・27 m、
+    両脇の低い棟は v ±19 m まで 13〜14 m、外の面は u 154。こげ茶の板張り、上に白い施設名、下の部分は外へ斜めに張り出し、
+    斜めの鉄骨(足は黄と黒のしま)で支える。張り出しの寸法と文字の大きさは写真の比からの推定。"""
+    clad = M.get("jingu_cladding")
+    steel = M.get("jingu_cladding_dark")
+    if R:
+        info = [(to_uv(*P(x["theta"], x["ro"])[:2]), x["zf"](x["depth"] - 1.2) + 1.1) for x in R if x and _in_cf(x)]
+        print("[jingu] 外野中央の区間 外周 u %.1f〜%.1f、v %.1f〜%.1f、上端 z %.1f〜%.1f" % (
+            min(a[0][0] for a in info), max(a[0][0] for a in info), min(a[0][1] for a in info), max(a[0][1] for a in info),
+            min(a[1] for a in info), max(a[1] for a in info)))
+    mb = MB(XF_UV)
+    UB, UO = 151.2, 156.0                     # 背面の塔の前(スコアボードの枠の後ろ)と外の面。PLATEAU は 154 だが、スタンドの外周が中央で 155.6 まで出るので覆う
+    mb.box(UB, UO, -13.8, 13.8, 9.0, 27.0, clad)
+    # 屋上の手すりと塔屋
+    mb.box(UB + 0.6, UO - 0.4, -6.0, 6.0, 27.0, 29.0, clad)
+    for v in (-13.6, 13.6):
+        mb.bar((UO - 0.1, v, 28.1), (UB + 0.2, v, 28.1), 0.05, 0.05, M.get("grey_steel"))
+    mb.bar((UO - 0.1, -13.6, 28.1), (UO - 0.1, 13.6, 28.1), 0.05, 0.05, M.get("grey_steel"))
+    # 両脇の低い棟
+    for sg in (-1, 1):
+        v0, v1 = sorted((sg * 13.8, sg * 19.0))
+        mb.box(148.0, UO, v0, v1, 0.0, 13.8, clad)
+    # 下の部分: 外の面 UO は z 9 まで、そこから下へ斜めに張り出して z 4.2 で UO + 2.6。下は開いた入口
+    mb.face(((UO, -19.0, 9.0), (UO, 19.0, 9.0), (UO + 2.6, 19.0, 4.2), (UO + 2.6, -19.0, 4.2)), clad)
+    mb.face(((UO + 2.6, -19.0, 4.2), (UO + 2.6, 19.0, 4.2), (UO, 19.0, 4.2), (UO, -19.0, 4.2)), steel)
+    mb.box(UO - 2.5, UO, -19.0, 19.0, 0.0, 4.2, M.get("concourse_dark"))
+    # 斜めの鉄骨(X 字)と黄と黒のしまの足
+    for k in range(-6, 7):
+        v = k * 3.0
+        mb.bar((UO + 3.4, v - 1.5, 0.0), (UO + 2.2, v + 1.5, 4.0), 0.22, 0.22, steel)
+        mb.bar((UO + 3.4, v + 1.5, 0.0), (UO + 2.2, v - 1.5, 4.0), 0.22, 0.22, steel)
+        mb.box(UO + 3.2, UO + 3.7, v - 1.8, v - 1.2, 0.0, 0.9, M.get("jingu_ad_yellow"))
+    # 板張りの横の目地(写真 072 で塔の面に 2.4 m ごと)と、鉄骨の中ほどの横の梁
+    for k in range(1, 8):
+        z = 9.0 + 2.4 * k
+        mb.box(UO, UO + 0.04, -13.8, 13.8, z - 0.05, z + 0.05, steel)
+    mb.box(UO + 2.6, UO + 2.9, -19.0, 19.0, 2.0, 2.3, steel)
+    mb.build("jingu_cf_entrance", c)
+    nrm = Vector((U[0], U[1], 0.0))
+    text_obj("jingu_cf_name", "明治神宮野球場", 2.4, M.get("text_white"), c, Vector(W(UO + 0.05, 0.0, 22.6)), nrm, jp=True, max_width=17.5)
+    # 斜めの帯の文字(下が外へ出た斜めの面に沿って。面の外向きは外と上、文字の上は面に沿って上)
+    n2 = Vector((U[0] * 0.879, U[1] * 0.879, 0.476))
+    up2 = (-U[0] * 0.476, -U[1] * 0.476, 0.879)
+    for (v, z, txt, h) in ((0.0, 7.6, "外 野 中 央", 1.3), (-7.0, 5.7, "←── 一塁", 0.85), (7.0, 5.7, "三塁 ──→", 0.85)):
+        uu = UO + (9.0 - z) / 4.8 * 2.6
+        text_obj("jingu_cf_t%d" % int(v + 10), txt, h, M.get("text_white"), c, Vector(W(uu, v, z)) + n2 * 0.04, n2, jp=True, up=up2)
+    # ゲートの札(丸い球場図と青い矢印、写真 070)
+    gm = MB(XF_UV)
+    for i in range(24):
+        a0, a1 = 2 * math.pi * i / 24, 2 * math.pi * (i + 1) / 24
+        gm.face(((UO + 2.7, 0.0, 3.2), (UO + 2.7, 1.1 * math.cos(a0), 3.2 + 1.1 * math.sin(a0)), (UO + 2.7, 1.1 * math.cos(a1), 3.2 + 1.1 * math.sin(a1))), M.get("sign_white"))
+        gm.face(((UO + 2.75, 0.0, 3.2), (UO + 2.75, 0.8 * math.cos(a0), 3.2 + 0.8 * math.sin(a0)), (UO + 2.75, 0.8 * math.cos(a1), 3.2 + 0.8 * math.sin(a1))), M.get("jingu_turf"))
+    for sg in (-1, 1):
+        gm.face(((UO + 2.7, sg * 1.5, 2.7), (UO + 2.7, sg * 3.6, 2.7), (UO + 2.7, sg * 4.1, 3.2), (UO + 2.7, sg * 3.6, 3.7), (UO + 2.7, sg * 1.5, 3.7))[::(1 if sg > 0 else -1)], M.get("sign_blue"))
+    gm.build("jingu_cf_gate_sign", c)
+    # 入口の前の歩道の街灯 3 本(写真 070: 細い柱に四角い灯具)。夜は下を照らす面の光
+    from .lights import _area
+    lamp = M.emissive("cf_street_lamp", (1.0, 0.93, 0.8, 1.0), 0.0, 25.0, base=M.srgb(220, 220, 215))
+    lm = MB(XF_UV)
+    nc = coll("night_lights")
+    for k, v in enumerate((-12.0, 1.5, 12.5)):
+        uu = UO + 8.5
+        lm.cyl((uu, v, 0.0), (uu, v, 7.6), 0.09, M.get("dark_steel"), n=8)
+        lm.bar((uu, v, 7.6), (uu - 1.2, v, 7.6), 0.06, 0.06, M.get("dark_steel"))
+        lm.box(uu - 1.7, uu - 0.9, v - 0.22, v + 0.22, 7.45, 7.75, M.get("dark_steel"))
+        lm.box(uu - 1.65, uu - 0.95, v - 0.18, v + 0.18, 7.43, 7.45, lamp)
+        loc = Vector(W(uu - 1.3, v, 7.3))
+        _area("jingu_cf_lamp_%d" % k, nc, loc, Vector(W(UO, v, 0.0)) - loc, 1.0, 1.0, 2.5e3, spread=150.0)
+    lm.build("jingu_cf_lamps", c)
 
 
 # ---------------------------------------------------------------- 照明塔
@@ -1024,7 +1150,7 @@ def dugouts_and_nets(c, R):
     acc = 0.0
     prev = None
     for x in R:
-        if not x or x["kind"] == "front":
+        if not x or x["kind"] == "front" or _in_cf(x):
             prev = None
             continue
         inf = _is_infield(x["theta"], x["ri"] + 10)
@@ -1108,6 +1234,7 @@ def build(c):
     outer_wall(c, R)
     front_building(c, R)
     scoreboard(c)
+    cf_entrance(c, R)
     towers(c)
     dugouts_and_nets(c, R)
     extras(c, R)

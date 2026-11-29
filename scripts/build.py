@@ -32,7 +32,7 @@ def main():
     materials.haze_all()
     out = os.path.join(config.ROOT, "build")
     os.makedirs(out, exist_ok=True)
-    path = os.path.join(out, "chichibu.blend")
+    path = os.path.join(out, os.environ.get("BUILD_NAME", "chichibu.blend"))   # 試しは BUILD_NAME=test.blend
     bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
     nobj = len(bpy.data.objects)
     ntri = sum(len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH")
