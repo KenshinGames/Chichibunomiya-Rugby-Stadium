@@ -1369,6 +1369,57 @@ def cf_entrance(c, R=None):
     lm.build("jingu_cf_lamps", c)
 
 
+def outfield_extras(c, R):
+    """外野の外の物(写真 068・070、2019 年):
+    - 三塁側の外野中央の棟の脇と左中間の塔の間の外壁の前に、白い柱 4 本で立つ灰色の大きな板(上端 19 m。写真 068・070)。
+      前の面(グラウンド側)は写真がないので暗い灰色のまま。一塁側は写真がなく作らない
+    - 左中間・右中間の外の階段の塔(PLATEAU の 2 棟。exterior で灰色に)の外側に、斜めに下りる囲われた階段(写真 068)"""
+    white = M.get("white_paint")
+    grey = M.get("jingu_tower_grey")
+    dark = M.get("screen_frame")
+    mb = MB()
+    # 三塁側の外野中央の棟の脇(写真 070 の右、写真 068 は中堅の側から左翼の方を見ている)。一塁側は写真がなく作らない
+    for (vlo, vhi) in ((20.0, 27.0),):
+      cols = []
+      for x in R:
+        if not x or x["kind"] == "front":
+            continue
+        u, v = to_uv(*P(x["theta"], x["ro"])[:2])
+        if u > 90 and vlo <= v <= vhi:
+            cols.append((v, x))
+      cols.sort(key=lambda t: t[0])
+      if len(cols) >= 4:
+          picks = [cols[int(i * (len(cols) - 1) / 3)] for i in range(4)]
+          ps = [Vector(P(x["theta"], x["ro"] + 1.2, 0.0)) for (_, x) in picks]
+          for p in ps:
+              mb.cyl((p.x, p.y, 0.0), (p.x, p.y, 13.9), 0.38, white, n=12)
+          a, b = ps[0], ps[-1]
+          t = (b - a).normalized()
+          nrm = Vector((-t.y, t.x, 0.0))
+          if nrm.dot(Vector((C[0], C[1], 0.0)) - a) < 0:
+              nrm = -nrm                                  # グラウンドの方
+          a2, b2 = a - t * 2.5, b + t * 2.5
+          z0, z1 = 13.9, 19.0
+          quad = lambda p, q, za, zb: (Vector((p.x, p.y, za)), Vector((q.x, q.y, za)), Vector((q.x, q.y, zb)), Vector((p.x, p.y, zb)))
+          mb.face(quad(a2 - nrm * 0.45, b2 - nrm * 0.45, z0, z1), grey)            # 後ろ(外)の面
+          mb.face(quad(b2 + nrm * 0.45, a2 + nrm * 0.45, z0, z1), dark)            # 前の面
+          mb.face((Vector((a2.x, a2.y, z1)) - nrm * 0.45, Vector((b2.x, b2.y, z1)) - nrm * 0.45,
+                   Vector((b2.x, b2.y, z1)) + nrm * 0.45, Vector((a2.x, a2.y, z1)) + nrm * 0.45), grey)
+          mb.face((Vector((a2.x, a2.y, z0)) + nrm * 0.45, Vector((b2.x, b2.y, z0)) + nrm * 0.45,
+                   Vector((b2.x, b2.y, z0)) - nrm * 0.45, Vector((a2.x, a2.y, z0)) - nrm * 0.45), M.get("dark_steel"))
+          for p in (a2, b2):
+              mb.face((Vector((p.x, p.y, z0)) - nrm * 0.45, Vector((p.x, p.y, z0)) + nrm * 0.45,
+                       Vector((p.x, p.y, z1)) + nrm * 0.45, Vector((p.x, p.y, z1)) - nrm * 0.45), grey)
+    mb.build("jingu_outfield_board", c)
+    # 階段: 塔の外側(u 148.8)の z 8 から、外と三塁側(一塁側)へ斜めに 11 m で地面へ下りる、幅 2.2 m・高さ 2.6 m の囲い
+    # (写真 068 の右。向きは写真の見え方からの推定)
+    sm = MB(XF_UV)
+    for sg in (-1, 1):
+        sm.bar((149.6, sg * 34.0, 9.3), (157.5, sg * 41.5, 1.3), 2.2, 2.6, grey)
+        sm.box(148.8, 150.6, sg * 34.0 - 1.4, sg * 34.0 + 1.4, 0.0, 10.6, grey)             # 階段の上の踊り場の箱
+    sm.build("jingu_tower_stairs", c)
+
+
 # ---------------------------------------------------------------- 照明塔
 def towers(c):
     """照明塔 6 基(写真 060・312・040): 白い 2 本の円柱が上で直角に曲がって球場の側へ水平の腕を伸ばし、
@@ -1606,6 +1657,7 @@ def build(c):
     front_building(c, R)
     scoreboard(c)
     cf_entrance(c, R)
+    outfield_extras(c, R)
     towers(c)
     dugouts_and_nets(c, R)
     extras(c, R)

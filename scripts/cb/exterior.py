@@ -290,6 +290,8 @@ def _plateau_buildings(S, B, c):
         key = b["id"] or "%.1f_%.1f" % (cx, cy)
         if h >= 100 and math.hypot(cx + 161, cy - 45) < 40:
             wall = M.get("office_d")           # 伊藤忠商事東京本社ビル(前と同じ暗い外壁)
+        elif key.endswith(("8881d8b8", "059aa017")):
+            wall = M.get("jingu_tower_grey")   # 神宮球場の左中間・右中間の外の階段の塔(写真 068: 窓のない灰色の板張り)
         else:
             wall = _wall_for(h, key, b.get("usage") or "")
         roof = roofs[int(_h01(key) * 7) % 3]
