@@ -93,6 +93,11 @@ END_WALK = {"north": dict(w=3.2)}
 # 端の壁の下の通り抜け。写真 commons_all/149・141(2018 年、北西の角の外から): 北スタンドの西の端の壁の、後ろ寄りの下に口があり、
 # 中に赤く塗った壁が見える。奥行の範囲と高さは写真の壁の高さとの比からの推定(±1.5 m)
 END_TUNNEL = {"north": [dict(side=0, d0=10.6, d1=17.0, h=4.3, depth=6.0)]}
+
+# 端の壁を客席より高く、前から後ろの角までまっすぐ上げる所。写真 commons_all/137(メインスタンドの北の端を北から): 壁の上の太い縁が
+# 低い前から後ろの高い角までまっすぐ上がり、外から客席は見えない。角は平面の端が斜めに折れる所(d 20.5)、高さは写真の角の位置に
+# カメラ c137 で合わせた推定
+END_SCREEN = {"west": {1: dict(d_hi=20.5, z_hi=17.0)}}
 # 写真 018(北西の角の外から): 北スタンドの端の壁ぞいに、外から芝の角へ行く通路があり、外側は柵。
 # 南スタンドの前の通路(写真 025)は端の脇ではなく座席の前にあるので、寸法の最前の flat で作り、両端から外へ FRONT_WALK_EXT だけ延ばす。
 # 北の通路の高さは模型の地面(芝と同じ高さ)に置いた(写真 018 で段差は見えない)
@@ -174,11 +179,21 @@ def _end_walls(st, mb, ph, name=""):
 
     th, bo, bh = E["th"], E["band_out"], E["band_h"]
     tunnels = END_TUNNEL.get(name, [])
+    base_top = top
     for side, s in ((0, -1.0), (1, 1.0)):
         def U(d, off=0.0):
             return layout.u_range(st, d)[side] + s * off
         tn = [t for t in tunnels if t["side"] == side]
-        dss = sorted(set(ds + [x for t in tn for x in (t["d0"], t["d1"])]))
+        scr = END_SCREEN.get(name, {}).get(side)
+        extra = [scr["d_hi"], scr["d_hi"] + 0.02] if scr else []
+
+        def top(d, scr=scr):
+            # 端の壁が客席より高い所(写真 137: メインスタンドの北の端は前から後ろの角までまっすぐ上がる)
+            if scr and d <= scr["d_hi"] + 1e-6:
+                z0 = base_top(ds0)
+                return z0 + (scr["z_hi"] - z0) * (d - ds0) / max(1e-6, scr["d_hi"] - ds0)
+            return base_top(d)
+        dss = sorted(set(ds + [x for t in tn for x in (t["d0"], t["d1"])] + extra))
         for da, db in zip(dss, dss[1:]):
             za, zb = top(da), top(db)
             fa, fb = min(floor(da), floor(db)), min(floor(da), floor(db))
