@@ -33,9 +33,11 @@ def _seat_mesh(name, mat):
 
 def seat_color(name, u):
     sc = config.load()["seats"]
-    if name in ("west", "east") and abs(u) < sc["yellow_u"]:
-        return "yellow"
-    return "blue"
+    if name not in ("west", "east"):
+        return "blue"
+    st = layout.stand(name)
+    lo, hi = st.get("yellow_range", (-sc["yellow_u"], sc["yellow_u"]))
+    return "yellow" if lo < u < hi else "blue"
 
 
 def seat_points(name):
