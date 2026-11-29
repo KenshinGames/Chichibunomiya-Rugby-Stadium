@@ -217,10 +217,16 @@ def voms(st):
         flat = [t for t in T if t["seg"] == v["seg"]][0]
         vw = st.get("vom_w", sc["vom_w"])            # スタンドごとに変えられる(東は写真 100 で広い)
         rows = [t for t in T if t["d0"] >= flat["d1"] - 1e-6][:st.get("vom_rows", sc["vom_rows"])]
+        AU = aisle_us(st)
         for u in v["us"]:
+            # 縦通路の上に載る箱は、箱の両脇を短い階段が上る(写真 100 のゲート 12〜14、JSC の座席図)。side は階段の u の区間
+            side = []
+            if st.get("vom_side_stairs") and any(abs(a - u) < 0.6 for a in AU):
+                g, sw = 0.2, sc["aisle_w"]
+                side = [(u - vw / 2 - g - sw, u - vw / 2 - g), (u + vw / 2 + g, u + vw / 2 + g + sw)]
             out.append(dict(u0=u - vw / 2, u1=u + vw / 2, d0=flat["d1"], d1=rows[-1]["d1"],
                             zf=flat["z"], ztop=rows[-1]["z"] + rows[-1]["riser"] + 1.1,
-                            no=nos.pop(0) if nos else None))
+                            no=nos.pop(0) if nos else None, side=side))
     return out
 
 

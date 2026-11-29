@@ -60,6 +60,8 @@ def seat_points(name):
         for v in V:
             if v["d0"] - 1e-6 <= t["d0"] < v["d1"] - 1e-6:
                 cuts.append((v["u0"] - 0.35, v["u1"] + 0.35))
+                for (s0, s1) in v.get("side", []):
+                    cuts.append((s0 - 0.05, s1 + 0.05))      # 箱の脇の短い階段
         for (x0, x1) in layout.subtract(a, b, cuts):
             n = int((x1 - x0 + 1e-6) // sc["pitch"])
             if n <= 0:

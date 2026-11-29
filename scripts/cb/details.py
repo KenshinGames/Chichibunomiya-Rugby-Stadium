@@ -153,6 +153,10 @@ def build():
             lanes = [((u - w / 2, u + w / 2), (u - w / 2, u + w / 2)) for u in AU
                      if a0 + ew < u < b0 - ew and a1 + ew < u < b1 - ew]
             lanes += [((a0, a0 + ew), (a1, a1 + ew)), ((b0 - ew, b0), (b1 - ew, b1))]
+            # 縦通路の上に載る出入口の箱の両脇の短い階段(箱の段だけ)
+            for v in V:
+                if v["d0"] - 1e-6 <= t["d0"] < v["d1"] - 1e-6:
+                    lanes += [((s0, s1), (s0, s1)) for (s0, s1) in v.get("side", [])]
             for (l0a, l1a), (l0b, l1b) in lanes:
                 um = (l0a + l1a) / 2
                 if any(v["u0"] - 0.3 < um < v["u1"] + 0.3 and v["d0"] - 1e-6 <= t["d0"] < v["d1"] - 1e-6 for v in V):
