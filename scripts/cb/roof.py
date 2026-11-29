@@ -50,7 +50,7 @@ def _roof(name, r, c):
     st = layout.stand(name)
     mb = MB(layout.xf(name))
     top = M.get("roof_sheet")
-    under = M.get("roof_under")
+    under = M.get(r.get("under_mat", "roof_under"))     # メインは写真 142 で下面が灰色の鋼
     edge = M.get("white_paint")
     conc = M.get("concrete")
     u0, u1, d0, d1 = r["u0"], r["u1"], r["d0"], r["d1"]
@@ -75,10 +75,23 @@ def _roof(name, r, c):
             mb.face(((u - w, db, zb), (u - w, da, za), (u + w, da, za), (u + w, db, zb)), under)
         mb.face(((u - w, d0 + 0.35, zt - r["slab"]), (u + w, d0 + 0.35, zt - r["slab"]),
                  (u + w, d0 + 0.35, beam_bottom(r, d0 + 0.35)), (u - w, d0 + 0.35, beam_bottom(r, d0 + 0.35))), under)
-    # 柱: 前の列と後ろの列。床から梁の下まで
-    s = r["col_size"] / 2
+    # 下面の鉄骨(写真 commons_all/142: 梁の間に 2 m ごとの横の小梁と、柱の間の斜めの筋かい。灰色の鋼)
+    if r.get("steel_under"):
+        steel = M.get(r.get("steel_mat", "grey_steel"))
+        zs = zt - r["slab"]
+        cu = column_us(r)
+        d = d0 + 1.0
+        while d < d1 - 0.5:
+            mb.box(u0, u1, d - 0.08, d + 0.08, zs - 0.32, zs, steel)
+            d += 2.0
+        for ua, ub in zip(cu, cu[1:]):
+            for (da, db) in ((d0 + 1.0, r["col_d"]), (r["col_d"], d0 + 1.0)):
+                mb.bar((ua, da, zs - 0.45), (ub, db, zs - 0.45), 0.1, 0.1, steel)
+    # 柱: 前の列と後ろの列。床から梁の下まで(前の列は写真 142 の細い鋼の柱にできる)
     for u in column_us(r):
-        for dc in (r["col_d"], r["col_back_d"]):
+        for dc, size, mat in ((r["col_d"], r.get("col_front_size", r["col_size"]), r.get("col_front_mat")),
+                              (r["col_back_d"], r["col_size"], None)):
+            s = size / 2
             zf = floor_z(st, dc)
-            mb.box(u - s, u + s, dc - s, dc + s, zf, beam_bottom(r, dc) + 0.05, conc)
+            mb.box(u - s, u + s, dc - s, dc + s, zf, beam_bottom(r, dc) + 0.05, M.get(mat) if mat else conc)
     mb.build("roof_" + name, c)

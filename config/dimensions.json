@@ -161,7 +161,12 @@
       "bays": 9,
       "beam_depth_front": 0.5,
       "beam_depth_col": 1.8,
-      "beam_w": 0.55
+      "beam_w": 0.55,
+      "steel_under": true,
+      "under_mat": "grey_steel",
+      "col_front_size": 0.45,
+      "col_front_mat": "grey_steel",
+      "_comment_142": "写真 commons_all/142(北の端の客席から南へ): 前の列の柱は細い灰色の鋼(約 0.45 m、見かけの太さと座席の比からの推定)、屋根の下面は梁の間に横の小梁と斜めの筋かいが密に並ぶ鋼の骨組み"
     },
     "south": {
       "u0": -37.3,
