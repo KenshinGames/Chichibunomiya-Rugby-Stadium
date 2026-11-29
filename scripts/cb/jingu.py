@@ -74,6 +74,51 @@ def _smooth(vals, w):
     return out
 
 
+def _gauss(vals, sigma, cut=None):
+    """円周の値の列をガウスでならす(None は飛ばす)。cut(i, j) が真なら i と j は混ぜない。"""
+    n = len(vals)
+    w = int(3 * sigma)
+    ks = [math.exp(-0.5 * (k / sigma) ** 2) for k in range(-w, w + 1)]
+    out = []
+    for i in range(n):
+        if vals[i] is None:
+            out.append(None)
+            continue
+        sw = sv = 0.0
+        for k, g in zip(range(-w, w + 1), ks):
+            j = (i + k) % n
+            if vals[j] is None or (cut and cut(i, j)):
+                continue
+            sw += g
+            sv += g * vals[j]
+        out.append(sv / sw)
+    return out
+
+
+# 外野フェンスの本塁からの距離(公式: 両翼 97.5 m、左右中間 112.3 m、中堅 120 m)を、中堅からの角 φ の
+# なめらかな式 a + b cos 2φ + c cos 4φ で表す(3 点を通る)
+FENCE_A, FENCE_B, FENCE_C = 100.18, 17.14, 2.68
+
+
+def fence_r(phi):
+    return FENCE_A + FENCE_B * math.cos(2 * phi) + FENCE_C * math.cos(4 * phi)
+
+
+def _fence_hit(theta, off=0.0):
+    """C からの放射 θ が、フェンスの曲線(外へ off)と交わる C からの距離。"""
+    a = math.radians(theta)
+    lo, hi = 30.0, 200.0
+    for _ in range(50):
+        m = (lo + hi) / 2
+        x, y = C[0] + m * math.cos(a), C[1] + m * math.sin(a)
+        u, v = to_uv(x, y)
+        if math.hypot(u, v) < fence_r(math.atan2(v, u)) + off:
+            lo = m
+        else:
+            hi = m
+    return lo
+
+
 def rays(step=0.5):
     """C からの放射ごとの断面。[(θ, ri, ro, zf(d), kind, rcut)]。kind は 'stand' か 'front'(本塁の後ろの建物つき)。"""
     hm = HMap()
@@ -103,9 +148,57 @@ def rays(step=0.5):
                 rcut = r1
                 break
         raw.append((ri, prof[-1][0] + 0.5, prof, rcut))
-    ri_s = _smooth([x[0] if x else None for x in raw], 3)
+    # PLATEAU の高さの表の短い抜け(16 度まで。三塁側のポールの手前と本塁の後ろに 1〜4 本)は両隣から埋める。
+    # 一塁側の同じ所は抜けていないので、実際の切れ目ではなく表の抜けとみなす
+    # 三塁側のポールの手前(θ 52.5〜67.5 度)は、PLATEAU の客席の建物がここで切れて外周が 20 m 以上内へへこむ。
+    # 一塁側の同じ所(θ 200〜215 度)は続いているので、表の切れ目とみなして両隣から埋める
+    for k in range(n):
+        if 52.5 <= k * step <= 67.5:
+            raw[k] = None
+    orig = list(raw)
+    GAP = int(16 / step)
+    for k in range(n):
+        if orig[k] is not None:
+            continue
+        lo = next((q for q in range(1, GAP + 1) if orig[(k - q) % n] is not None), None)
+        hi = next((q for q in range(1, GAP + 1) if orig[(k + q) % n] is not None), None)
+        if lo is None or hi is None:
+            continue
+        A, B = orig[(k - lo) % n], orig[(k + hi) % n]
+        f = lo / (lo + hi)
+        ri_n = A[0] + (B[0] - A[0]) * f
+        ro_n = A[1] + (B[1] - A[1]) * f
+        nb = A if f < 0.5 else B
+        sh = ri_n - nb[0]
+        rc = (A[3] + (B[3] - A[3]) * f) if (A[3] and B[3]) else (nb[3] + sh if nb[3] else None)
+        raw[k] = (ri_n, ro_n, [(r + sh, z) for (r, z) in nb[2]], rc)
+    # 内側の縁と外周は PLATEAU の 1 m の格子のぎざぎざをガウス(σ 2〜3 度)でならす。内側の縁は本塁の後ろとも混ぜて
+    # 段が跳ばないようにし、外周は本塁の後ろの建物とは混ぜない
+    isf = [bool(x and x[3]) for x in raw]
+    cut = lambda i, j: isf[i] != isf[j]
+    ri_s = _gauss([x[0] if x else None for x in raw], 2.0 / step)
     NB = 6     # 断面の高さは前後 ±3 度の放射の平均
-    ro_s = _smooth([x[1] if x else None for x in raw], 4)
+    ro_s = _gauss([x[1] if x else None for x in raw], 3.0 / step, cut)
+    # 外野(両翼のポールの間)の内側の縁は、公式の距離を通るフェンスの曲線にそろえる(ポールの前後 2 度で PLATEAU とつなぐ)
+    for k in range(n):
+        if ri_s[k] is None or isf[k]:
+            continue
+        th = k * step
+        u, v = to_uv(*P(th, ri_s[k])[:2])
+        phi = abs(math.degrees(math.atan2(v, u)))
+        w = min(1.0, max(0.0, (47.0 - phi) / 4.0))
+        if w > 0:
+            ri_s[k] = w * _fence_hit(th, 0.35) + (1 - w) * ri_s[k]
+    # 両翼のポールの前後(本塁から見て 38〜62 度)は、内野席の前の壁がポールへ寄っていく所で、ブルペンのくぼみと
+    # フェンスへのつなぎで波打つので、σ 4 度でもう一度ならす(写真 308 では前の壁はひと続きのなめらかな線)
+    ri_w = _gauss(ri_s, 4.0 / step)
+    for k in range(n):
+        if ri_s[k] is None:
+            continue
+        u, v = to_uv(*P(k * step, ri_s[k])[:2])
+        phi = abs(math.degrees(math.atan2(v, u)))
+        wz = min(1.0, max(0.0, min(phi - 38.0, 62.0 - phi) / 4.0))
+        ri_s[k] = wz * ri_w[k] + (1 - wz) * ri_s[k]
     out = []
     for k, x in enumerate(raw):
         if not x:
@@ -155,6 +248,34 @@ def rays(step=0.5):
                 x["rcut"] = (-43.0 - u_c) / du
                 x["depth"] = x["rcut"] - x["ri"]
             x["ro"] = rf
+    # 断面の高さも放射の向きにならす(σ 3 度)。内側の縁からの実際の距離 d(0.5 m ごと)の表にして、同じ d どうしで混ぜる。
+    # 割合 t = d / 奥行 で混ぜると、奥行の違う隣(本塁の後ろの建物の脇、ポールの前後)で同じ位置の高さが食い違って段が切れる
+    DS = 0.5
+    tab = []
+    for x in out:
+        if not x:
+            tab.append(None)
+            continue
+        nb = int(x["depth"] / DS) + 1
+        tab.append([x["zf"](min(x["depth"], (b + 0.5) * DS)) for b in range(nb)])
+    NDB = max(len(t) for t in tab if t)
+    cols = [_gauss([(t[b] if t and b < len(t) else None) for t in tab], 3.0 / step) for b in range(NDB)]
+    for k, x in enumerate(out):
+        if not x:
+            continue
+        zs = [cols[b][k] for b in range(len(tab[k]))]
+        for b in range(1, len(zs)):
+            zs[b] = max(zs[b], zs[b - 1])
+
+        def zf2(d, zs=zs):
+            f = d / DS - 0.5
+            if f <= 0:
+                return zs[0]
+            b = int(f)
+            if b >= len(zs) - 1:
+                return zs[-1]
+            return zs[b] + (zs[b + 1] - zs[b]) * (f - b)
+        x["zf"] = zf2
     return out
 
 
@@ -304,20 +425,45 @@ def _cross_aisle(R):
     return out
 
 
-def _rows_for(x, brk):
-    """放射 1 本の段: [(d0, d1, z, kind)]。kind は 'row'、'aisle'(横通路)。"""
+def _rows_for(x, kb):
+    """放射 1 本の段: [(d0, d1, z, kind)]。段は全周で同じ格子 d = 1.0 + k × PITCH に置き、隣の放射と列がずれないようにする。
+    横通路は格子の 2 つ分(kb と kb + 1、1.7 m)で平ら。"""
     rows = []
-    d = 1.0
     top = x["depth"] - 0.7
     zf = x["zf"]
-    while d + PITCH <= top:
-        if brk is not None and d <= brk < d + PITCH:
-            rows.append((d, d + 1.6, zf(d + 0.8), "aisle"))
-            d += 1.6
-            continue
-        rows.append((d, d + PITCH, zf(d + PITCH), "row"))
-        d += PITCH
+    k = 0
+    while 1.0 + (k + 1) * PITCH <= top:
+        d0 = 1.0 + k * PITCH
+        if kb is not None and k in (kb, kb + 1):
+            rows.append((d0, d0 + PITCH, zf(1.0 + kb * PITCH + 0.4), "aisle"))
+        else:
+            rows.append((d0, d0 + PITCH, zf(d0 + PITCH), "row"))
+        k += 1
     return rows
+
+
+def _aisle_cells(brks):
+    """横通路の位置を、ひと続きの内野(一塁側・三塁側)ごとに 1 つの格子の番号にそろえる(中央値)。"""
+    n = len(brks)
+    out = [None] * n
+    seen = [False] * n
+    for i in range(n):
+        if brks[i] is None or seen[i]:
+            continue
+        j0 = i
+        while brks[(j0 - 1) % n] is not None and (j0 - 1) % n != i:
+            j0 = (j0 - 1) % n
+        run = []
+        j = j0
+        while brks[j] is not None and not seen[j]:
+            seen[j] = True
+            run.append(j)
+            j = (j + 1) % n
+        vals = sorted(brks[j] for j in run)
+        kb = int(round((vals[len(vals) // 2] - 1.0) / PITCH))
+        for j in run:
+            out[j] = kb
+    return out
 
 
 def _aisle_thetas(R):
@@ -352,7 +498,8 @@ def stands(c):
     yellow = M.get("vom_yellow")
     black = M.get("jingu_backscreen")
     n = len(R)
-    rowsets = [(_rows_for(x, brks[i]) if x else None) for i, x in enumerate(R)]
+    kbs = _aisle_cells(brks)
+    rowsets = [(_rows_for(x, kbs[i]) if x else None) for i, x in enumerate(R)]
     for i in range(n):
         a, b = R[i], R[(i + 1) % n]
         ra, rb = rowsets[i], rowsets[(i + 1) % n]
@@ -383,40 +530,30 @@ def stands(c):
             mb.face((P(ta, r0a, za), P(tb, r0b, zb), P(tb, r1b, zb), P(ta, r1a, za)),
                     black if bs else (conc_l if ka == "aisle" else conc))
             prev_z = (za, zb)
-            if ka != "row" or kb != "row" or bs:
-                continue
-            # 座席: 弧の長さに沿って SEAT_W ごと(縦通路をよける)
-            rm_a, rm_b = (r0a + r1a) / 2, (r0b + r1b) / 2
-            pa, pb = Vector(P(ta, rm_a + 0.05, za)), Vector(P(tb, rm_b + 0.05, zb))
-            seg = (pb - pa)
-            L = seg.length
-            if L < 1e-6:
-                continue
-            tdir = seg / L
-            inward = Vector((-tdir.y, tdir.x, 0.0))
-            if inward.dot(Vector((C[0], C[1], 0)) - pa) < 0:
-                inward = -inward
-            rot = math.atan2(inward.x, -inward.y)
-            s0 = math.radians(ta) * rm_a
-            j0 = int(math.ceil(s0 / SEAT_W))
-            s = j0 * SEAT_W
-            while s < s0 + L:
-                t = (s - s0) / L
-                th = ta + (tb - ta) * t
-                if not any(abs(((th - ath + 180) % 360) - 180) * math.pi / 180 * rm_a < AISLE_W / 2 + 0.2 for ath in aisles):
-                    p = pa + seg * t
-                    seats.append((p.x, p.y, p.z))
-                    rots.append(rot)
-                    kinds.append(0 if _is_infield(th, rm_a) else 1)
-                s += SEAT_W
-        # 上の通路と外壁の上の手すり壁(パラペット)
-        za_top = ra[m - 1][2] if m else z0a
-        zb_top = rb[m - 1][2] if m else z0b
+        # 本塁の後ろの建物(下段だけ)と、隣の高い内野席の境: 内野席の横腹を、段の上端から地面まで壁で閉じる
+        if a["kind"] != b["kind"]:
+            sx, srow, sth = (a, ra, ta) if a["kind"] == "stand" else (b, rb, tb)
+            d_st = (ra if sx is b else rb)[m - 1][1] if m else 1.0
+            poly = [P(sth, sx["ri"] + d_st, 0.0)]
+            d = d_st
+            while d < sx["depth"] - 0.7:
+                poly.append(P(sth, sx["ri"] + d, sx["zf"](d)))
+                d += PITCH
+            zt = sx["zf"](sx["depth"] - 0.7)
+            poly += [P(sth, sx["ro"], zt), P(sth, sx["ro"], zt + 1.1), P(sth, sx["ro"], 0.0)]
+            mb.face(poly, conc)
+        # 上の通路と外壁の上の手すり壁(パラペット)。高さは段の数ではなく断面の上端(放射ごとに連続)から取り、段の数が
+        # 隣と 1 つ違う所で上端ががたつかないようにする
+        zla = ra[m - 1][2] if m else z0a
+        zlb = rb[m - 1][2] if m else z0b
+        za_top = max(zla, a["zf"](a["depth"] - 0.7))
+        zb_top = max(zlb, b["zf"](b["depth"] - 0.7))
         r1a = a["ri"] + (ra[m - 1][1] if m else 1.0)
         r1b = b["ri"] + (rb[m - 1][1] if m else 1.0)
         if a["kind"] == "front" and b["kind"] == "front":
             continue
         roa, rob = a["ro"], b["ro"]
+        mb.face((P(ta, r1a, zla), P(tb, r1b, zlb), P(tb, r1b, zb_top), P(ta, r1a, za_top)), conc)
         mb.face((P(ta, r1a, za_top), P(tb, r1b, zb_top), P(tb, rob - 0.25, zb_top), P(ta, roa - 0.25, za_top)), conc)
         mb.face((P(ta, roa - 0.25, za_top), P(tb, rob - 0.25, zb_top), P(tb, rob - 0.25, zb_top + 1.1), P(ta, roa - 0.25, za_top + 1.1)), wall_mat)
         mb.face((P(ta, roa - 0.25, za_top + 1.1), P(tb, rob - 0.25, zb_top + 1.1), P(tb, rob, zb_top + 1.1), P(ta, roa, za_top + 1.1)), conc_l)
@@ -433,6 +570,50 @@ def stands(c):
             half = math.degrees((AISLE_W / 2) / r)
             mb.face((P(ath - half, r, z + 0.005), P(ath + half, r, z + 0.005), P(ath + half, r + 0.06, z + 0.005), P(ath - half, r + 0.06, z + 0.005)), yellow)
     mb.build("jingu_stands", c)
+    # 座席: 段ごとに、放射を順にたどった 1 本の折れ線の上を SEAT_W ごとに置く(縦通路とバックスクリーンはよける)
+    nk = max(len(r) for r in rowsets if r)
+    ok = lambda i, k: (R[i] is not None and rowsets[i] is not None and k < len(rowsets[i]) and rowsets[i][k][3] == "row"
+                       and not _backscreen(R[i]["theta"]))
+    for k in range(nk):
+        i0 = next((i for i in range(n) if not ok(i, k)), None)
+        order = list(range(n)) if i0 is None else [(i0 + 1 + q) % n for q in range(n)]
+        runs, cur = [], []
+        for i in order:
+            if ok(i, k):
+                x = R[i]
+                d0, d1, z, _ = rowsets[i][k]
+                cur.append((x["theta"], Vector(P(x["theta"], x["ri"] + (d0 + d1) / 2 + 0.05, z))))
+            elif cur:
+                runs.append(cur)
+                cur = []
+        if cur:
+            runs.append(cur)
+        for run in runs:
+            acc = SEAT_W / 2
+            for (ta, pa), (tb, pb) in zip(run, run[1:]):
+                seg = pb - pa
+                L = seg.length
+                if L < 1e-6 or L > 3.0:
+                    acc = SEAT_W / 2
+                    continue
+                tdir = seg / L
+                inward = Vector((-tdir.y, tdir.x, 0.0))
+                if inward.dot(Vector((C[0], C[1], 0)) - pa) < 0:
+                    inward = -inward
+                rot = math.atan2(inward.x, -inward.y)
+                if tb < ta - 180:
+                    tb += 360.0
+                rr = (pa - Vector((C[0], C[1], pa.z))).length
+                while acc < L:
+                    t = acc / L
+                    th = ta + (tb - ta) * t
+                    if not any(abs(((th - ath + 180) % 360) - 180) * math.pi / 180 * rr < AISLE_W / 2 + 0.2 for ath in aisles):
+                        p = pa + seg * t
+                        seats.append((p.x, p.y, p.z))
+                        rots.append(rot)
+                        kinds.append(0 if _is_infield(th % 360, rr) else 1)
+                    acc += SEAT_W
+                acc -= L
     _instance_seats(c, seats, rots, kinds)
     print("[jingu] 座席 %d 席(内野 %d、外野 %d)" % (len(seats), kinds.count(0), kinds.count(1)))
     return R
