@@ -1,4 +1,4 @@
-"""⑦周り: 地面、運動場・公園、道路、建物、神宮球場、木。
+"""⑦周り: 地面、運動場・公園、道路、建物、神宮球場(jingu.py)、木。
 
 形は config/surroundings.json(OpenStreetMap から tools/osm_surroundings.py で作ったもの)。
 高さのない建物は床面積から推定してある(src = est)。スタジアムの外壁と入口はここではまだ作らない。
@@ -39,13 +39,12 @@ def build():
     _areas(S, c)
     _roads(S, c)
     _buildings(S, c)
-    if S.get("jingu"):
-        _jingu(S["jingu"], c)
+    from . import jingu
+    jingu.build(coll("jingu"))
     _main_gate(c)
-    _jingu_towers(c)
     for st in S.get("stadiums", []):
         if S.get("jingu") and _near(st["outer"], S["jingu"]["outer"]):
-            continue                      # 神宮球場は _jingu で作る
+            continue                      # 神宮球場は jingu.py で作る
         _bowl(st, c)
     _trees(S, c)
 
@@ -102,29 +101,6 @@ def _plaza_night(c):
     for (x, energy) in ((-30.0, 1.6e4), (0.0, 2.0e4), (30.0, 1.6e4)):
         _area("facade_light_%d" % int(x), nc, Vector((x, 112.0, 9.0)), (0.0, -1.0, -0.25), 26.0, 6.0, energy, spread=110.0)
     _area("plaza_light", nc, Vector((1.0, 112.0, 12.0)), (0.0, 0.0, -1.0), 30.0, 30.0, 1.2e4, spread=120.0)
-
-
-# 神宮球場の照明塔(白い 2 本柱、大きな灯具)。比較 04 と 01 の解いたカメラからの向きの交点 [X, Y, 灯具の中心の高さ]。
-# 2 枚の写真の灯具の高さはほぼ一致(4 基目は写真の端で ±3 m)。神宮球場の中心から 112〜118 m の輪の上。残りの塔は写真にない
-JINGU_TOWERS = [(236.0, 131.0, 38.0), (143.0, 44.0, 36.5), (145.0, -18.0, 35.0), (163.0, -53.0, 26.5)]
-JINGU_CENTER = (253.0, 14.0)
-
-
-def _jingu_towers(c):
-    """神宮球場の照明塔。灯具は幅 16 m・高さ 6 m(写真 04 の見かけの幅から)、球場の中心へ向ける。夜は光る。"""
-    from mathutils import Matrix, Vector
-    from .lights import _lens
-    white, lens = M.get("white_paint"), _lens()
-    for i, (x, y, zc) in enumerate(JINGU_TOWERS):
-        a = math.atan2(JINGU_CENTER[1] - y, JINGU_CENTER[0] - x)
-        xf = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(a - math.pi / 2, 4, "Z")   # 局所 +Y が球場の中心へ
-        mb = MB(xf)
-        for px in (-4.5, 4.5):
-            mb.cyl((px, 0, 0), (px, 0, zc - 3.0), 0.55, white, n=10)
-            mb.cyl((px, 0, zc - 3.5), (px * 0.6, 1.2, zc - 2.0), 0.3, white, n=8)
-        mb.box(-8.0, 8.0, 0.8, 1.6, zc - 3.0, zc + 3.0, white)            # 灯具の枠
-        mb.box(-7.6, 7.6, 1.6, 1.7, zc - 2.7, zc + 2.7, lens)             # 灯具の面(球場の側)
-        mb.build("jingu_tower_%d" % i, c)
 
 
 def _near(a, b, tol=40.0):
@@ -336,35 +312,6 @@ def _ray_poly(cx, cy, ang, poly):
         if t > 0 and 0 <= s <= 1:
             best = t if best is None else max(best, t)
     return best
-
-
-def _jingu(J, c):
-    """明治神宮野球場: 外形と競技場の外形のあいだを、角度ごとに斜めの客席でつなぐ(大きな形だけ)。"""
-    outer, inner = J["outer"], J["inner"]
-    cx = sum(p[0] for p in inner) / len(inner)
-    cy = sum(p[1] for p in inner) / len(inner)
-    mb = MB()
-    seats, wall, field = M.get("jingu_seats"), M.get("brick_wall"), M.get("turf2")
-    n = 120
-    ring = []
-    for i in range(n):
-        a = 2 * math.pi * i / n
-        ro = _ray_poly(cx, cy, a, outer)
-        ri = _ray_poly(cx, cy, a, inner)
-        if ro is None or ri is None:
-            continue
-        ri = min(ri, ro - 8.0)
-        ring.append((a, ri, ro))
-    z_in, z_out = 3.0, 19.0
-    for k in range(len(ring)):
-        a0, ri0, ro0 = ring[k]
-        a1, ri1, ro1 = ring[(k + 1) % len(ring)]
-        P = lambda a, r, z: (cx + r * math.cos(a), cy + r * math.sin(a), z)
-        mb.face((P(a0, ri0, z_in), P(a1, ri1, z_in), P(a1, ro1, z_out), P(a0, ro0, z_out)), seats)
-        mb.face((P(a1, ro1, 0.0), P(a0, ro0, 0.0), P(a0, ro0, z_out), P(a1, ro1, z_out)), wall)
-        mb.face((P(a0, ri0, 0.0), P(a1, ri1, 0.0), P(a1, ri1, z_in), P(a0, ri0, z_in)), M.get("concrete"))
-    mb.face([(cx + r * math.cos(a), cy + r * math.sin(a), 0.02) for (a, r, _) in ring], field)
-    mb.build("jingu_stadium", c)
 
 
 def _blob(mb, cx, cy, cz, rx, rz, mat, seg=7, rings=4):

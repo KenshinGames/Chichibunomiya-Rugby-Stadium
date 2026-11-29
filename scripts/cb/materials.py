@@ -634,6 +634,14 @@ _builders.update({
     "corten": _noisy("corten", srgb(114, 70, 52), 0.8, scale=0.5, amount=0.3, metal=0.2),             # 門の上の看板のさびた鋼板
     "granite_red": _noisy("granite_red", srgb(132, 78, 66), 0.5, scale=40.0, amount=0.35),            # 像の台(赤い御影石の粒)
     "seatmap": _noisy("seatmap", srgb(110, 170, 150), 0.6, scale=3.0, amount=0.6),                     # 座席表の板(色分けした座席図。写真で細部は読めない)
+    # 神宮球場(写真 040・060・068・064 の色)
+    "jingu_turf": _noisy("jingu_turf", srgb(58, 116, 62), 0.9, scale=0.15, amount=0.10),
+    "jingu_turf_dark": _noisy("jingu_turf_dark", srgb(44, 96, 54), 0.9, scale=0.3, amount=0.10),
+    "jingu_clay": _noisy("jingu_clay", srgb(184, 98, 74), 0.95, scale=0.4, amount=0.12),           # アンツーカー(赤土)
+    "jingu_terracotta": _noisy("jingu_terracotta", srgb(150, 84, 78), 0.85, scale=0.6, amount=0.12),  # 外壁の赤茶の塗り壁(写真 068)
+    "jingu_terracotta_dark": _noisy("jingu_terracotta_dark", srgb(96, 52, 48), 0.9, scale=0.6, amount=0.12),
+    "jingu_seat_in": _seat("jingu_seat_in", srgb(36, 82, 178)),
+    "jingu_seat_out": _seat("jingu_seat_out", srgb(46, 98, 188)),
     "tile_cream": _tile_wall("tile_cream", srgb(226, 220, 200), srgb(150, 146, 136)),                 # 英文の板の小さな白いタイル
 })
 
@@ -654,6 +662,17 @@ define("vom_inner", color=srgb(52, 78, 104), rough=0.8)      # 箱の内側の�
 define("vom_yellow", color=srgb(222, 204, 128), rough=0.7)
 define("vom_red", color=srgb(196, 44, 40), rough=0.6)
 define("jingu_seats", color=srgb(46, 92, 168), rough=0.6)
+define("jingu_fence_blue", color=srgb(22, 62, 150), rough=0.6)       # 外野フェンスと内野の前の壁の青(写真 040)
+define("jingu_facade_grey", color=srgb(150, 150, 146), rough=0.8)    # 正面の外壁の灰色の格子(写真 064)
+define("jingu_facade_brick", color=srgb(118, 64, 54), rough=0.85)    # れんがの板
+define("jingu_signboard", color=srgb(52, 50, 48), rough=0.5, metal=0.3)
+define("jingu_board_back", color=srgb(118, 116, 112), rough=0.6, metal=0.3)   # スコアボードの裏の灰色の箱(写真 068)
+define("jingu_ad_red", color=srgb(200, 30, 36), rough=0.5)
+define("jingu_ad_yellow", color=srgb(244, 206, 40), rough=0.5)
+define("shutter_white", color=srgb(226, 228, 228), rough=0.5, metal=0.3)
+define("jingu_net", color=srgb(90, 96, 92), rough=0.7, alpha=0.10)
+define("jingu_backscreen", color=srgb(20, 24, 22), rough=0.9)
+define("jingu_pole_yellow", color=srgb(232, 192, 40), rough=0.5)
 define("facade_beige", color=srgb(200, 196, 182), rough=0.8)    # メインの裏の明るい板と帯の四角(写真 413・048・005)
 define("facade_grey", color=srgb(140, 140, 130), rough=0.85)    # メインの裏の帯と部屋の階の外壁(写真 413 の緑がかった灰色)
 define("concourse_dark", color=srgb(46, 48, 50), rough=0.9)     # スタンドの下の暗い吹き抜け

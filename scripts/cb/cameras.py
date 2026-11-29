@@ -45,6 +45,13 @@ VIEWS = {
     "corner_ne": ((125.0, -125.0, 55.0), (72.0, -58.0, 4.0), 30),    # バックスタンドの北の角(ゲート 17)を空から
     "vom_close": ((-2.0, -30.0, 9.5), (-2.0, -63.0, 7.0), 30),          # バックスタンドの出入口(ゲート 13)を芝の上から
     "gate_front": ((1.0, 152.0, 1.6), (1.0, 100.0, 7.0), 26),          # 正面入場口を道の向こうの歩道から(写真 031 に近い)
+    "jingu_infield": ((216.0, 47.0, 70.0), (216.0, 47.01, 0.0), 35),   # 神宮球場の内野を真上から(確認用)
+    "jingu_040": ((164.9, 98.5, 15.5), (227.8, 35.6, 0), 17.4),      # 写真 040(Kakidai、2019): 本塁の後ろの 2 階席から中堅
+    "jingu_front": ((128.8, 126.1, 1.6), (155.7, 107.7, 9.5), 20),      # 正面の外壁を本塁の真後ろの道から(写真 064 に近い高さ)
+    "jingu_home": ((150.0, 120.0, 70.0), (250.0, 0.0, 5.0), 26),      # 神宮球場を本塁の後ろ(南西)の空から
+    "jingu_cf": ((360.0, -90.0, 75.0), (220.0, 45.0, 5.0), 26),       # 神宮球場を中堅の後ろの空から
+    "jingu_stand": ((205.0, 62.0, 14.0), (290.0, -20.0, 6.0), 22),    # 神宮球場のバックネット裏の客席から中堅
+    "jingu_street": ((120.0, 160.0, 1.6), (175.0, 105.0, 12.0), 24),  # 神宮球場の正面(本塁側の外)を道から
     "kokuritsu": ((330.0, -260.0, 300.0), (600.0, 90.0, 10.0), 30),  # 国立競技場(OSM の名前は MUFGスタジアム)を空から
 }
 
@@ -61,6 +68,18 @@ def look_at(ob, target):
 
 
 def make(scene, name, loc=None, target=None, lens=None):
+    if name == "map_jingu":
+        # 神宮球場の真上(refs/map_jingu/grid10m.png、1500 画素・1 m = 5 画素、中心は模型の (253, 14))
+        import math
+        cam = bpy.data.cameras.new(name)
+        cam.type = "ORTHO"
+        cam.ortho_scale = 1500 / MAP_PIXELS_PER_M
+        cam.clip_end = 3000.0
+        ob = bpy.data.objects.new("cam_map_jingu", cam)
+        ob.location = (253.0, 14.0, 500)
+        ob.rotation_euler = (0, 0, -math.pi / 2)
+        scene.collection.objects.link(ob)
+        return ob
     if name == "map":
         # 空中写真(refs/map/grid10m.png、1 m = 5 画素)と重ねるための真上からの正射影
         import math
