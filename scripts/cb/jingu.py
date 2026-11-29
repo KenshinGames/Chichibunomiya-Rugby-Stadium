@@ -199,6 +199,16 @@ def rays(step=0.5):
         phi = abs(math.degrees(math.atan2(v, u)))
         wz = min(1.0, max(0.0, min(phi - 38.0, 62.0 - phi) / 4.0))
         ri_s[k] = wz * ri_w[k] + (1 - wz) * ri_s[k]
+    # ベンチはネット裏の席の両脇で客席に切り込んでいる(写真 040)。ベンチの所だけ客席の前の縁を外へ下げる
+    polys = [dugout_poly(sg, 0.4) for sg in (-1, 1)]
+    for k in range(n):
+        if ri_s[k] is None:
+            continue
+        # 前の縁の 6 m 手前から 12 m 奥までで、ベンチの範囲を通るなら、その奥の縁まで客席を下げる
+        hit = [r for r in [ri_s[k] - 6 + 0.25 * q for q in range(73)]
+               if any(_inside(to_uv(*P(k * step, r)[:2]), pg) for pg in polys)]
+        if hit:
+            ri_s[k] = max(ri_s[k], max(hit) + 0.25)
     out = []
     for k, x in enumerate(raw):
         if not x:
@@ -276,6 +286,25 @@ def rays(step=0.5):
                 return zs[-1]
             return zs[b] + (zs[b + 1] - zs[b]) * (f - b)
         x["zf"] = zf2
+    # 本塁の後ろとその両脇(ネット裏と、ベンチの後ろ)は、最前列がほぼグラウンドの高さで前の壁は 1.2 m(写真 040)。
+    # PLATEAU の高さは前のほうが高く出る(2 階席の下の天井などを拾う)ので、前の段は 0.5 m から傾き 0.4 で始める。
+    # 建物つきの放射は全部、その両隣は 10 度かけて元へ戻す
+    fr = [k for k, x in enumerate(out) if x and x["kind"] == "front"]
+    if fr:
+        k0, k1 = min(fr), max(fr)
+        span = int(10 / step)
+        for k, x in enumerate(out):
+            if not x:
+                continue
+            dk = 0 if k0 <= k <= k1 else min(abs(k - k0), abs(k - k1))
+            if dk > span:
+                continue
+            w = 1.0 - dk / span
+
+            def zf3(d, zf=x["zf"], w=w):
+                z = zf(d)
+                return z - w * max(0.0, z - (0.5 + 0.4 * d))
+            x["zf"] = zf3
     return out
 
 
@@ -732,6 +761,29 @@ def fence(c, R):
 
 
 # ---------------------------------------------------------------- 外壁のアーチ
+# ベンチ(写真 040 の 2 点を地面へ投げ戻した位置): グラウンド側の縁 A→B、外へ DUG_W(u, v は本塁の座標。三塁側 v > 0)
+DUG_A, DUG_B, DUG_W = (-4.3, 24.9), (-20.0, 14.3), 3.0
+
+
+def dugout_poly(sgn, extra=0.0):
+    A = (DUG_A[0], sgn * DUG_A[1])
+    B = (DUG_B[0], sgn * DUG_B[1])
+    du, dv = A[0] - B[0], A[1] - B[1]
+    Ln = math.hypot(du, dv)
+    ou, ov = -dv / Ln * sgn, du / Ln * sgn
+    w = DUG_W + extra
+    return [A, B, (B[0] + ou * w, B[1] + ov * w), (A[0] + ou * w, A[1] + ov * w)]
+
+
+def _inside(pt, poly):
+    x, y = pt
+    c = False
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
+        if (y0 > y) != (y1 > y) and x < x0 + (x1 - x0) * (y - y0) / (y1 - y0):
+            c = not c
+    return c
+
+
 CF_HALF = 19.6   # 外野中央の入口の棟の半幅(PLATEAU の両脇の棟 v ±19 m)。この区間は外壁と外野の網を作らない
 
 
@@ -1324,7 +1376,7 @@ def dugouts_and_nets(c, R):
     white = M.get("white_steel")
     net = M.get("jingu_net")
     mb = MB(XF_UV)
-    # ベンチ: 線から 9.0〜10.6 m の所、本塁から 12〜30 m(線に沿って)。屋根の上は z 1.3
+    dugout_roofs = []
     for sgn in (-1, 1):
         def L(a, off, z):           # 線に沿って a、線から外へ off
             return ((a - off * sgn * sgn) * S2 if False else (a * S2 - off * S2), sgn * (a * S2 + off * S2) if False else sgn * a * S2 + sgn * off * S2, z)
@@ -1332,19 +1384,37 @@ def dugouts_and_nets(c, R):
             u = a * S2 - off * S2
             v = sgn * (a * S2 + off * S2)
             return (u, v, z)
-        # 写真 040: バックネットの角のすぐ先から一・三塁の方へ、前へ傾いた青い屋根の箱
-        a0, a1, o0, o1 = 6.0, 24.0, 8.2, 10.8
+        # 写真 040: ネット裏の席の両脇。グラウンド側の縁は (u -4.3, v ±24.9) から (u -20, v ±14.3)(写真の 2 点を地面へ
+        # 投げ戻した位置)、幅 3 m で外へ。屋根はグラウンドの方へ下がる青い板(前 1.4 m、後ろ 2.6 m)
         quad = lambda pts: pts if sgn > 0 else pts[::-1]
-        mb.face(quad([Q(a0, o0, 1.1), Q(a1, o0, 1.1), Q(a1, o1, 2.2), Q(a0, o1, 2.2)]), blue)
-        mb.face(quad([Q(a0, o0, 1.1), Q(a0, o0, 0.0), Q(a1, o0, 0.0), Q(a1, o0, 1.1)])[::-1], dark)
-        mb.face(quad([Q(a0, o0, 1.1), Q(a1, o0, 1.1), Q(a1, o0 - 0.05, 0.85), Q(a0, o0 - 0.05, 0.85)]), blue)
-        for a in (a0, a1):
-            mb.face(quad([Q(a, o0, 0.0), Q(a, o1, 0.0), Q(a, o1, 2.2), Q(a, o0, 1.1)])[::(1 if a == a0 else -1)], blue)
+        A, B, Bo, Ao = dugout_poly(sgn)
+        du, dv = A[0] - B[0], A[1] - B[1]
+        Ln = math.hypot(du, dv)
+        ou, ov = -dv / Ln * sgn, du / Ln * sgn            # 外向き(グラウンドから離れる)
+        mb.face(quad([(B[0], B[1], 1.4), (A[0], A[1], 1.4), (Ao[0], Ao[1], 2.6), (Bo[0], Bo[1], 2.6)]), blue)
+        mb.face(quad([(B[0], B[1], 1.4), (B[0], B[1], -0.6), (A[0], A[1], -0.6), (A[0], A[1], 1.4)])[::-1], dark)
+        mb.face(quad([(B[0], B[1], 1.4), (A[0], A[1], 1.4), (A[0] - ou * 0.08, A[1] - ov * 0.08, 1.15), (B[0] - ou * 0.08, B[1] - ov * 0.08, 1.15)]), blue)
+        for (P0, P1, k) in ((A, Ao, 1), (B, Bo, -1)):
+            mb.face(quad([(P0[0], P0[1], -0.6), (P1[0], P1[1], -0.6), (P1[0], P1[1], 2.6), (P0[0], P0[1], 1.4)])[::k], blue)
+        # 前の手すり(白)
+        mb.bar((B[0] - ou * 0.3, B[1] - ov * 0.3, 1.0), (A[0] - ou * 0.3, A[1] - ov * 0.3, 1.0), 0.05, 0.05, white)
+        dugout_roofs.append((A, B, (ou, ov)))
         # 内野の前の防球ネット(本塁から 32 m まで、高さ 4.5 m)
         for a in [24.0 + 3.0 * q for q in range(0, 4)]:
             mb.cyl(Q(a, 10.9, 1.0), Q(a, 10.9, 5.0), 0.05, M.get("grey_steel"), n=6)
         mb.face(quad([Q(24.0, 10.9, 1.6), Q(33.0, 10.9, 1.6), Q(33.0, 10.9, 5.0), Q(24.0, 10.9, 5.0)]), net)
     mb.build("jingu_dugouts", c)
+    # ベンチの屋根の白い文字(写真では大学名。ここは架空のチーム名で、屋根の長い向きに沿ってネット裏から読める向き)
+    for (A, B, (ou, ov)), name in zip(dugout_roofs, ("AOBA", "外苑大")):
+        du, dv = A[0] - B[0], A[1] - B[1]
+        Ln = math.hypot(du, dv)
+        xw = Vector((du / Ln * U[0] + dv / Ln * V[0], du / Ln * U[1] + dv / Ln * V[1], 0.0))
+        ow = Vector((ou * U[0] + ov * V[0], ou * U[1] + ov * V[1], 0.0))
+        n = (-ow * 1.2 + Vector((0, 0, 3.0))).normalized()
+        upv = n.cross(xw).normalized()
+        mid = Vector(W((A[0] + B[0]) / 2 + ou * 1.5, (A[1] + B[1]) / 2 + ov * 1.5, 2.0)) + n * 0.03
+        text_obj("jingu_dugout_" + ("r" if name == "AOBA" else "l"), name, 1.5, M.get("text_white"), c, mid, n,
+                 jp=not name.isascii(), max_width=Ln * 0.75, up=tuple(upv))
     # バックネットと屋根からの網: 本塁の後ろの放射の前の縁から屋根の前の縁まで
     F = sorted([x for x in R if x and x["kind"] == "front"], key=lambda x: x["theta"])
     nm = MB()
