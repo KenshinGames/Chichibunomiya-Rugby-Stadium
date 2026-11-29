@@ -55,7 +55,9 @@ def _mass(name, c):
             aa, ba = layout.u_range(st, da)
             ab, bb = layout.u_range(st, db)
             mb.face(((ba, da, 0), (bb, db, 0), (bb, db, z), (ba, da, z)), wall)
-            mb.face(((ab, db, 0), (aa, da, 0), (aa, da, z), (ab, db, z)), wall)
+            # 端の壁の下の通り抜けの所は、通り抜けの天井から上だけ
+            zt0 = max([t["h"] for t in END_TUNNEL.get(name, []) if t["side"] == 0 and t["d0"] - 1e-6 <= da and db <= t["d1"] + 1e-6] or [0.0])
+            mb.face(((ab, db, zt0), (aa, da, zt0), (aa, da, z), (ab, db, z)), wall)
         zprev = z
     dE = T[-1]["d1"]
     aE, bE = layout.u_range(st, dE)
@@ -75,7 +77,7 @@ def _mass(name, c):
     if "_poly" in st:
         _edge_parapets(name, st, mb, ph, wall)
     elif not st.get("corners"):
-        _end_walls(st, mb, ph)
+        _end_walls(st, mb, ph, name)
         if name in END_WALK:
             _end_walk(st, mb, END_WALK[name])
         if name in FRONT_WALK_EXT:
@@ -87,6 +89,10 @@ END_WALL = dict(th=0.3, above=1.0, band_h=1.4, band_out=0.25, rail=0.45, post=2.
 
 
 END_WALK = {"north": dict(w=3.2)}
+
+# 端の壁の下の通り抜け。写真 commons_all/149・141(2018 年、北西の角の外から): 北スタンドの西の端の壁の、後ろ寄りの下に口があり、
+# 中に赤く塗った壁が見える。奥行の範囲と高さは写真の壁の高さとの比からの推定(±1.5 m)
+END_TUNNEL = {"north": [dict(side=0, d0=10.6, d1=17.0, h=4.3, depth=6.0)]}
 # 写真 018(北西の角の外から): 北スタンドの端の壁ぞいに、外から芝の角へ行く通路があり、外側は柵。
 # 南スタンドの前の通路(写真 025)は端の脇ではなく座席の前にあるので、寸法の最前の flat で作り、両端から外へ FRONT_WALK_EXT だけ延ばす。
 # 北の通路の高さは模型の地面(芝と同じ高さ)に置いた(写真 018 で段差は見えない)
@@ -135,7 +141,7 @@ def _front_walk_ext(st, mb, ext):
         _front_mesh(mb, u0, u1, 0.15, z)
 
 
-def _end_walls(st, mb, ph):
+def _end_walls(st, mb, ph, name=""):
     """スタンドの両端の側壁(写真 019・025・018・014・047)。段の外側に厚さ 0.3 m の壁を地面から立て、
     上端は各段の中央から 1.0 m 上を結んだ斜めの線(段々ではなくまっすぐ上がる)。外側の上の縁は 0.25 m 張り出した帯(写真 014・047 の太い縁)、
     上に金属の手すり(写真 019・025)。高さと厚さは写真の座席・人との比からの推定。
@@ -167,17 +173,21 @@ def _end_walls(st, mb, ph):
         return T[-1]["z"]
 
     th, bo, bh = E["th"], E["band_out"], E["band_h"]
+    tunnels = END_TUNNEL.get(name, [])
     for side, s in ((0, -1.0), (1, 1.0)):
         def U(d, off=0.0):
             return layout.u_range(st, d)[side] + s * off
-        for da, db in zip(ds, ds[1:]):
+        tn = [t for t in tunnels if t["side"] == side]
+        dss = sorted(set(ds + [x for t in tn for x in (t["d0"], t["d1"])]))
+        for da, db in zip(dss, dss[1:]):
             za, zb = top(da), top(db)
             fa, fb = min(floor(da), floor(db)), min(floor(da), floor(db))
             # 内側(客席側)の面: 段の上から上端まで
             q = [(U(da), da, fa), (U(db), db, fb), (U(db), db, zb), (U(da), da, za)]
             mb.face(q if s > 0 else q[::-1], conc)
-            # 外側の面: 地面から帯の下まで(帯より奥に引っこむ)
-            q = [(U(da, th), da, 0.0), (U(db, th), db, 0.0), (U(db, th), db, zb - bh), (U(da, th), da, za - bh)]
+            # 外側の面: 地面から帯の下まで(帯より奥に引っこむ)。通り抜けの口の所は口の上から
+            z0 = max([t["h"] for t in tn if t["d0"] - 1e-6 <= da and db <= t["d1"] + 1e-6] or [0.0])
+            q = [(U(da, th), da, z0), (U(db, th), db, z0), (U(db, th), db, zb - bh), (U(da, th), da, za - bh)]
             mb.face(q[::-1] if s > 0 else q, conc)
             # 帯: 外の面、下の面、上の面
             q = [(U(da, th + bo), da, za - bh), (U(db, th + bo), db, zb - bh), (U(db, th + bo), db, zb), (U(da, th + bo), da, za)]
@@ -190,6 +200,22 @@ def _end_walls(st, mb, ph):
         for d, zt, sg in ((ds0, top(ds0), -1.0), (dE, top(dE), 1.0)):
             u0, u1 = U(d), U(d, th + bo)
             mb.face(((u0, d, 0.0), (u1, d, 0.0), (u1, d, zt), (u0, d, zt)), conc)
+        # 端の壁の下の通り抜け(写真 commons_all/149・141): 暗い通路、奥の壁は赤(北スタンドの出入口の色)
+        for t in tn:
+            dk, red = M.get("concourse_dark"), M.get("vom_red")
+            a, b, h = t["d0"], t["d1"], t["h"]
+            uo_a, uo_b = U(a, th), U(b, th)
+            ui_a, ui_b = U(a, -t["depth"]), U(b, -t["depth"])
+            mb.face(((uo_a, a, 0.02), (uo_b, b, 0.02), (ui_b, b, 0.02), (ui_a, a, 0.02)), M.get("paving_grey"))
+            mb.face(((uo_a, a, h), (ui_a, a, h), (ui_b, b, h), (uo_b, b, h)), dk)
+            mb.face(((uo_a, a, 0.0), (ui_a, a, 0.0), (ui_a, a, h), (uo_a, a, h)), conc)
+            mb.face(((uo_b, b, 0.0), (ui_b, b, 0.0), (ui_b, b, h), (uo_b, b, h)), conc)
+            # 奥の壁は暗く、前(芝)の側の端の 1.6 m だけ赤い(写真 149 で口の右寄りに赤い面)
+            dr = b - 1.6
+            ui_r = U(dr, -t["depth"])
+            mb.face(((ui_a, a, 0.0), (ui_r, dr, 0.0), (ui_r, dr, h), (ui_a, a, h)), dk)
+            mb.face(((ui_r, dr, 0.0), (ui_b, b, 0.0), (ui_b, b, 2.6), (ui_r, dr, 2.6)), red)
+            mb.face(((ui_r, dr, 2.6), (ui_b, b, 2.6), (ui_b, b, h), (ui_r, dr, h)), dk)
         # 手すり: 上端の線の 0.45 m 上、2 m ごとに支柱
         um = lambda d: U(d, th / 2)
         L = dE - ds0

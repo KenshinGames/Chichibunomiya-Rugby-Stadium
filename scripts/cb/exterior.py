@@ -46,7 +46,32 @@ def build():
         if S.get("jingu") and _near(st["outer"], S["jingu"]["outer"]):
             continue                      # 神宮球場は jingu.py で作る
         _bowl(st, c)
+    _nw_court(c)
     _trees(S, c)
+
+
+# 北西の角の外の網で囲ったフットサルのコート(写真 commons_all/149・141 の左、空中写真の濃い緑の四角)。
+# 平面は空中写真から(±1 m)、網の高さ 4 m は写真の人の背丈との比からの推定
+NW_COURT = (92.4, 106.4, 38.0, 47.4)
+
+
+def _nw_court(c):
+    x0, x1, y0, y1 = NW_COURT
+    mb = MB()
+    turf, mesh, post = M.get("turf2"), M.get("fence_mesh"), M.get("dark_steel")
+    mb.face(((x0, y0, 0.03), (x1, y0, 0.03), (x1, y1, 0.03), (x0, y1, 0.03)), turf)
+    H = 4.0
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
+        mb.face(((ax, ay, 0.0), (bx, by, 0.0), (bx, by, H), (ax, ay, H)), mesh)
+        L = math.hypot(bx - ax, by - ay)
+        n = max(1, int(L / 3.0 + 0.5))
+        for i in range(n):
+            px, py = ax + (bx - ax) * i / n, ay + (by - ay) * i / n
+            mb.cyl((px, py, 0.0), (px, py, H + 0.2), 0.05, post, n=6)
+        mb.cyl((ax, ay, H), (bx, by, H), 0.04, post, n=6)
+        mb.cyl((ax, ay, 1.2), (bx, by, 1.2), 0.03, post, n=6)
+    mb.build("nw_court", c)
 
 
 def _main_gate(c):
@@ -464,6 +489,8 @@ def tree_points(S):
     for p in pts:
         if math.hypot(p[0], p[1]) > 650:
             continue
+        if NW_COURT[0] - 2 <= p[0] <= NW_COURT[1] + 2 and NW_COURT[2] - 2 <= p[1] <= NW_COURT[3] + 2:
+            continue                      # 網のコートの中と縁(写真 149 に木はない)
         hit = False
         for q, (x0, x1, y0, y1) in zip(big, boxes):
             if x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and _inside(p[:2], q):
