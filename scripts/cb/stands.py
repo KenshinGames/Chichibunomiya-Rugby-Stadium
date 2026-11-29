@@ -54,7 +54,8 @@ def _mass(name, c):
                 mb.face(((pa, da, z), (qa, da, z), (qb, db, z), (pb, db, z)), conc)
             aa, ba = layout.u_range(st, da)
             ab, bb = layout.u_range(st, db)
-            mb.face(((ba, da, 0), (bb, db, 0), (bb, db, z), (ba, da, z)), wall)
+            zt1 = max([t["h"] for t in END_TUNNEL.get(name, []) if t["side"] == 1 and t["d0"] - 1e-6 <= da and db <= t["d1"] + 1e-6] or [0.0])
+            mb.face(((ba, da, zt1), (bb, db, zt1), (bb, db, z), (ba, da, z)), wall)
             # 端の壁の下の通り抜けの所は、通り抜けの天井から上だけ
             zt0 = max([t["h"] for t in END_TUNNEL.get(name, []) if t["side"] == 0 and t["d0"] - 1e-6 <= da and db <= t["d1"] + 1e-6] or [0.0])
             mb.face(((ab, db, zt0), (aa, da, zt0), (aa, da, z), (ab, db, z)), wall)
@@ -97,7 +98,9 @@ END_TUNNEL = {"north": [dict(side=0, d0=10.6, d1=17.0, h=4.3, depth=6.0)]}
 # 端の壁を客席より高く、前から後ろの角までまっすぐ上げる所。写真 commons_all/137(メインスタンドの北の端を北から): 壁の上の太い縁が
 # 低い前から後ろの高い角までまっすぐ上がり、外から客席は見えない。角は平面の端が斜めに折れる所(d 20.5)、高さは写真の角の位置に
 # カメラ c137 で合わせた推定
-END_SCREEN = {"west": {1: dict(d_hi=20.5, z_hi=17.0)}}
+END_SCREEN = {"west": {1: dict(d_hi=20.5, z_hi=17.0, pier=dict(d0=20.5, d1=22.3, out=0.7))}}
+# 写真 137: 高い角の下に地面から立つ太い柱(角の小口)と、その手前の斜めの縁の下の暗い低い口。大きさは写真の比からの推定
+END_TUNNEL["west"] = [dict(side=1, d0=16.4, d1=20.2, h=3.0, depth=5.0, red=False)]
 # 写真 018(北西の角の外から): 北スタンドの端の壁ぞいに、外から芝の角へ行く通路があり、外側は柵。
 # 南スタンドの前の通路(写真 025)は端の脇ではなく座席の前にあるので、寸法の最前の flat で作り、両端から外へ FRONT_WALK_EXT だけ延ばす。
 # 北の通路の高さは模型の地面(芝と同じ高さ)に置いた(写真 018 で段差は見えない)
@@ -217,7 +220,8 @@ def _end_walls(st, mb, ph, name=""):
             mb.face(((u0, d, 0.0), (u1, d, 0.0), (u1, d, zt), (u0, d, zt)), conc)
         # 端の壁の下の通り抜け(写真 commons_all/149・141): 暗い通路、奥の壁は赤(北スタンドの出入口の色)
         for t in tn:
-            dk, red = M.get("concourse_dark"), M.get("vom_red")
+            dk = M.get("concourse_dark")
+            red = M.get("vom_red") if t.get("red", True) else dk
             a, b, h = t["d0"], t["d1"], t["h"]
             uo_a, uo_b = U(a, th), U(b, th)
             ui_a, ui_b = U(a, -t["depth"]), U(b, -t["depth"])
@@ -231,6 +235,11 @@ def _end_walls(st, mb, ph, name=""):
             mb.face(((ui_a, a, 0.0), (ui_r, dr, 0.0), (ui_r, dr, h), (ui_a, a, h)), dk)
             mb.face(((ui_r, dr, 0.0), (ui_b, b, 0.0), (ui_b, b, 2.6), (ui_r, dr, 2.6)), red)
             mb.face(((ui_r, dr, 2.6), (ui_b, b, 2.6), (ui_b, b, h), (ui_r, dr, h)), dk)
+        # 高い角の下の太い柱(END_SCREEN の pier)
+        if scr and scr.get("pier"):
+            pr = scr["pier"]
+            pa, pb = pr["d0"], pr["d1"]
+            mb.box(min(U(pa, th), U(pa, th + pr["out"])), max(U(pa, th), U(pa, th + pr["out"])), pa, pb, 0.0, scr["z_hi"] - 0.3, conc)
         # 手すり: 上端の線の 0.45 m 上、2 m ごとに支柱
         um = lambda d: U(d, th / 2)
         L = dE - ds0
