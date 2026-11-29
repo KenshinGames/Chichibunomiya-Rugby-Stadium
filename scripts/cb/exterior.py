@@ -247,14 +247,89 @@ def _vault(mb, poly, h, wall, roof):
         mb.face([P(uu, v, z) for v, z in arc], wall)
 
 
+def _plateau_load():
+    p = os.path.join(config.ROOT, "config", "plateau_buildings.json")
+    if not os.path.exists(p):
+        return None
+    with open(p, encoding="utf-8") as f:
+        return json.load(f)["buildings"]
+
+
+def _wall_for(h, key, usage=""):
+    r = _h01(key)
+    if h >= 60:
+        return M.get(("office_glass", "office_glass2")[int(r * 2) % 2])
+    if h > 40:
+        return M.get(("office_a", "office_b", "office_c", "office_e", "office_f")[int(r * 5) % 5])
+    if usage and "住宅" in usage and "併用" not in usage and h <= 14:
+        if "共同" in usage:
+            return M.get(("apart_a", "apart_b", "apart_c")[int(r * 3) % 3])
+        return M.get(("house_a", "house_b", "house_c")[int(r * 3) % 3])
+    if h > 14:
+        return M.get(("apart_a", "apart_b", "apart_c", "office_a", "office_b", "office_c", "office_e",
+                      "office_f")[int(r * 8) % 8])
+    return M.get(WALLS[int(r * len(WALLS)) % len(WALLS)])
+
+
+def _plateau_buildings(S, B, c):
+    """周りの建物を PLATEAU(実測の高さと屋根の形の LOD2)で作る。壁と屋根は面の向きで分ける。
+    スタジアムの多角形の中のものは除く(国立競技場は _bowl)。戻り値は建物の外接矩形の一覧(OSM で補う所を決める)。"""
+    stad = [st["outer"] for st in S.get("stadiums", [])]
+    roofs = [M.get("roof_flat_a"), M.get("roof_flat_b"), M.get("concrete_dark")]
+    mb = MB()
+    boxes = []
+    n = 0
+    for b in B:
+        v = b["v"]
+        P = [(v[i], v[i + 1], v[i + 2]) for i in range(0, len(v), 3)]
+        xs, ys = [p[0] for p in P], [p[1] for p in P]
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        if any(_inside((cx, cy), o) for o in stad):
+            continue
+        h = max(p[2] for p in P)
+        key = b["id"] or "%.1f_%.1f" % (cx, cy)
+        if h >= 100 and math.hypot(cx + 161, cy - 45) < 40:
+            wall = M.get("office_d")           # 伊藤忠商事東京本社ビル(前と同じ暗い外壁)
+        else:
+            wall = _wall_for(h, key, b.get("usage") or "")
+        roof = roofs[int(_h01(key) * 7) % 3]
+        for f in b["f"]:
+            pts = [P[i] for i in f]
+            nx = ny = nz = 0.0
+            for i in range(len(pts)):
+                a, q = pts[i], pts[(i + 1) % len(pts)]
+                nx += (a[1] - q[1]) * (a[2] + q[2])
+                ny += (a[2] - q[2]) * (a[0] + q[0])
+                nz += (a[0] - q[0]) * (a[1] + q[1])
+            L = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            nz /= L
+            if nz < -0.5:
+                continue                   # 床の裏
+            mb.face(pts, roof if nz > 0.5 else wall)
+        boxes.append((min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1))
+        n += 1
+    mb.build("buildings_plateau", c)
+    print("[exterior] PLATEAU の建物 %d 棟" % n)
+    return boxes
+
+
 def _buildings(S, c):
     """建物: 外形を高さまで立ち上げる。屋上の縁(パラペット)を 0.9 m 立ち上げ、
     大きな屋根には設備の箱や塔屋を載せる(形は推定。遠目の輪郭を単調にしないため)。"""
+    B = _plateau_load()
+    boxes = _plateau_buildings(S, B, c) if B else []
     mb = MB()
     roofs = [M.get("roof_flat_a"), M.get("roof_flat_b"), M.get("concrete_dark")]
     gear = M.get("roof_gear")
+    kept = 0
     for b in S["buildings"]:
         poly, h = b["poly"], b["h"]
+        if boxes:
+            ax = sum(p[0] for p in poly) / len(poly)
+            ay = sum(p[1] for p in poly) / len(poly)
+            if math.hypot(ax, ay) < 690 and any(x0 < ax < x1 and y0 < ay < y1 for (x0, x1, y0, y1) in boxes):
+                continue                   # PLATEAU にある建物
+            kept += 1
         r = _h01(b["id"])
         rnd = random.Random(b["id"])
         if b["name"] == "伊藤忠商事東京本社ビル":
@@ -293,6 +368,8 @@ def _buildings(S, c):
             oy = cy + rnd.uniform(-0.3, 0.3) * (max(ys) - min(ys))
             _roof_box(mb, poly, ox, oy, s * rnd.uniform(0.7, 1.6), s, h, h + rnd.uniform(1.0, 2.2), gear)
     mb.build("buildings", c)
+    if boxes:
+        print("[exterior] OSM で補った建物 %d 棟" % kept)
 
 
 def _ray_poly(cx, cy, ang, poly):

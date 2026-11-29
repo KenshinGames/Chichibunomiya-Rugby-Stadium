@@ -142,6 +142,19 @@ def rays(step=0.5):
             return prof_t[-1][1]
         out.append(dict(theta=k * step, ri=ri, ro=ro, zf=zf, kind="front" if rcut else "stand",
                         rcut=(rcut - x[0] + ri) if rcut else None, depth=depth))
+    # 本塁の後ろの建物: 下段と建物の境は u = -43 m の直線、外壁は C を中心とする円弧(PLATEAU の屋根の帯と空中写真の白い屋根の形)。
+    # 1 m の格子で決めた放射ごとの値のぎざぎざをなくす
+    F = [x for x in out if x and x["kind"] == "front"]
+    if F:
+        rf = sum(x["ro"] for x in F) / len(F)
+        for x in F:
+            a = math.radians(x["theta"])
+            du = math.cos(a) * U[0] + math.sin(a) * U[1]
+            u_c = (C[0] - HOME[0]) * U[0] + (C[1] - HOME[1]) * U[1]
+            if du < -0.2:
+                x["rcut"] = (-43.0 - u_c) / du
+                x["depth"] = x["rcut"] - x["ri"]
+            x["ro"] = rf
     return out
 
 

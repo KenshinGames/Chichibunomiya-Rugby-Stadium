@@ -37,6 +37,9 @@ Google マップの画像は利用規約で保存・再利用ができないた�
 
 流し方: `tools/plateau/fetch.py` → `dump.py` → `hmap.py`(docstring のとおり)で config/jingu_plateau.json を作り直せる。確認のカメラは jingu_home・jingu_cf・jingu_stand・jingu_street・jingu_front・jingu_040・jingu_infield・map_jingu。
 
+周りの街: 建物を PLATEAU の LOD2(半径 700 m、2,056 棟、実測の高さと屋根の形)に置き換えた(`exterior._plateau_buildings`)。前は 9 割の高さが床面積からの推定だった。PLATEAU にない 69 棟だけ OSM の箱で補う。壁と屋根は面の向きで分け、壁の材料は用途と高さから選ぶ。
+北・南・東の外壁は Commons をもう一度検索したが外から写した写真がなく、空中写真(真上)と PLATEAU(高さ)では壁の見た目がわからないので、細部は作っていない(本人の「推定でなく確かな情報で」に合わせた)。
+
 自分で決めたこと:
 - 高さは PLATEAU の建物の足もとを 0(まわりの地面は実際には 1.5〜3 m 高い)。
 - 2 階席の段の高さ(8.2〜16.8 m)、屋根の柱の位置(写真 040 は中央から撮って柱が写らないので中央を抜いた)、ベンチの大きさは推定。
