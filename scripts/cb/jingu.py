@@ -25,6 +25,7 @@ U = (S2, -S2)          # 中堅の向き
 V = (S2, S2)           # 三塁側
 C = (240.5, 22.9)      # 客席の断面を取る放射の中心(グラウンドの中ほど)
 
+BS_TOP = 8.6           # バックスクリーンの黒い斜面の上端(写真 042 でスコアボードの下の広告 z 10.1 より下。推定)
 PITCH = 0.85           # 客席の段の奥行(推定。座席の前後幅の写真の見た目)
 SEAT_W = 0.5           # 1 席の幅
 AISLE_EVERY = 13.0     # 縦通路の間隔(内側の縁の長さ。写真 040 のブロックの幅)
@@ -284,6 +285,22 @@ def rays(step=0.5):
                 return zs[-1]
             return zs[b] + (zs[b + 1] - zs[b]) * (f - b)
         x["zf"] = zf2
+    # 中堅の近く(バックスクリーンの両脇)の外野席は、写真 040・042 で上端がスコアボードの下の広告の下端(z 10)と同じ高さ。
+    # PLATEAU の高さには外野中央の棟の両脇の低い棟(13.8 m)が混ざっているとみて、|v| < 22 m は 9.8 m まで、|v| 32 m で元へ戻す
+    for k, x in enumerate(out):
+        if not x:
+            continue
+        u, v = to_uv(*P(k * step, x["ro"])[:2])
+        if u < 100:
+            continue
+        f = min(1.0, max(0.0, (abs(v) - 22.0) / 10.0))
+        if f >= 1.0:
+            continue
+
+        def zf4(d, zf=x["zf"], f=f):
+            z = zf(d)
+            return min(z, 9.8) * (1 - f) + z * f
+        x["zf"] = zf4
     # 本塁の後ろとその両脇(ネット裏と、ベンチの後ろ)は、最前列がほぼグラウンドの高さで前の壁は 1.2 m(写真 040)。
     # PLATEAU の高さは前のほうが高く出る(2 階席の下の天井などを拾う)ので、前の段は 0.5 m から傾き 0.4 で始める。
     # 建物つきの放射は全部、その両隣は 10 度かけて元へ戻す
@@ -550,8 +567,14 @@ def stands(c):
             bs = _backscreen(ta) and _backscreen(tb)
             if bs:
                 if k == 0:
-                    zta, ztb = ra[m - 1][2], rb[m - 1][2]
-                    mb.face((P(ta, r0a, za), P(tb, r0b, zb), P(tb, a["ri"] + ra[m - 1][1], ztb), P(ta, a["ri"] + ra[m - 1][1], zta)), black)
+                    # バックスクリーンの黒い面は z BS_TOP まで(写真 040・042 でスコアボードの下の広告が見える)。その先は黒い平らな面
+                    def cut(rr, zz, x):
+                        dd = [d for d in (0.25 * q for q in range(400)) if d < x["depth"] and x["zf"](d) <= BS_TOP]
+                        return (x["ri"] + (dd[-1] if dd else 0.0), min(zz, BS_TOP))
+                    rta, zta = cut(None, ra[m - 1][2], a)
+                    rtb, ztb = cut(None, rb[m - 1][2], b)
+                    mb.face((P(ta, r0a, za), P(tb, r0b, zb), P(tb, rtb, ztb), P(ta, rta, zta)), black)
+                    mb.face((P(ta, rta, zta), P(tb, rtb, ztb), P(tb, b["ro"], ztb), P(ta, a["ro"], zta)), black)
                 prev_z = (za, zb) if k == 0 else prev_z
                 continue
             # ベンチ(写真 040)の箱の中に入る段は作らない(箱が前の段をおおう。前の縁は動かさないので隣と列がずれない)
@@ -580,6 +603,8 @@ def stands(c):
         zlb = rb[m - 1][2] if m else z0b
         za_top = max(zla, a["zf"](a["depth"] - 0.7))
         zb_top = max(zlb, b["zf"](b["depth"] - 0.7))
+        if _backscreen(ta) and _backscreen(tb):
+            continue                    # バックスクリーンの後ろは上の通路と手すり壁を作らない(スコアボードの下の黒い壁が受ける)
         r1a = a["ri"] + (ra[m - 1][1] if m else 1.0)
         r1b = b["ri"] + (rb[m - 1][1] if m else 1.0)
         if a["kind"] == "front" and b["kind"] == "front":
@@ -1178,34 +1203,79 @@ def scoreboard(c):
         mb.box(U0 + 1.0, U0 + 1.05, v, v + 2.2, top - 1.6, top - 0.1, M.get(fm))
     mb.build("jingu_scoreboard", c)
     # 下の広告 3 枚と時計の脇の広告、縦の広告(架空)
-    ads = [(-13.75, 13.0, "jingu_ad_red", "GAIEN SODA", "text_white"),
+    ads = [(13.75, 13.0, "jingu_ad_red", "GAIEN SODA", "text_white"),         # 前から見て左が赤、中央が白、右が黄(写真 042)
            (0.0, 14.0, "sign_white", "ホシノ電機", "text_red"),
-           (13.75, 13.0, "jingu_ad_yellow", "外苑ビール", "text_dark")]
+           (-13.75, 13.0, "jingu_ad_yellow", "外苑ビール", "text_dark")]
     am = MB(XF_UV)
     for (v, w, bg, txt, fg) in ads:
         am.box(U0 - 0.36, U0 - 0.3, v - w / 2 + 0.1, v + w / 2 - 0.1, 10.3, 13.9, M.get(bg))
+    col_blue = M.emissive("jingu_ad_col", M.srgb(30, 110, 215), 0.5, 1.4, base=M.srgb(25, 100, 205))
     for v in (-11.9, 11.9):
-        am.box(U0 - 0.1, U0 - 0.06, v - 1.4, v + 1.4, 15.3, 26.1, M.emissive("jingu_ad_col", M.srgb(60, 140, 230), 0.5, 1.4, base=M.srgb(50, 130, 220)))
+        am.box(U0 - 0.1, U0 - 0.06, v - 1.4, v + 1.4, 15.0, 26.4, col_blue)
+    # 時計: 青い四角に白い目盛り 12 本と針(写真 042)
+    led_w = M.emissive("led_white", (1.0, 1.0, 0.96, 1), 1.6, 3.0, base=M.srgb(220, 220, 215))
+    wht = M.emissive("jingu_clock_white", (1.0, 1.0, 1.0, 1), 0.5, 1.2, base=M.srgb(240, 240, 240))
+    cz, cr, uc = 28.7, 1.15, U0 - 0.02
+    for q in range(12):
+        a = 2 * math.pi * q / 12
+        L = 0.3 if q % 3 == 0 else 0.18
+        dv, dz = -math.sin(a), math.cos(a)        # 時計回り: 前から見て右は −v
+        p0, p1 = (dv * (cr - L), cz + dz * (cr - L)), (dv * cr, cz + dz * cr)
+        nv, nz = dz * 0.06, -dv * 0.06
+        am.face(((uc, p0[0] - nv, p0[1] - nz), (uc, p1[0] - nv, p1[1] - nz), (uc, p1[0] + nv, p1[1] + nz), (uc, p0[0] + nv, p0[1] + nz)), wht)
+    for (ang, L, wd) in ((math.radians(65), 0.6, 0.09), (math.radians(330), 0.95, 0.06)):
+        dv, dz = -math.sin(ang), math.cos(ang)
+        nv, nz = dz * wd, -dv * wd
+        am.face(((uc - 0.01, -nv, cz - nz), (uc - 0.01, dv * L - nv, cz + dz * L - nz), (uc - 0.01, dv * L + nv, cz + dz * L + nz), (uc - 0.01, nv, cz + nz)), wht)
+    # B・S・O の丸(B は緑 2、S は消えた黄 2、O は赤 2。写真 042)と、両チームの印
+    def disc(v0, z0, r, mat):
+        n = 12
+        am.face([(U0 - 0.11, v0 + r * math.cos(2 * math.pi * q / n), z0 + r * math.sin(2 * math.pi * q / n)) for q in range(n)][::-1], mat)
+    g_on = M.emissive("led_green", (0.2, 1.0, 0.6, 1), 1.6, 3.0, base=M.srgb(40, 210, 140))
+    r_on = M.emissive("led_red", (1.0, 0.15, 0.15, 1), 1.6, 3.0, base=M.srgb(220, 40, 40))
+    y_off = M.emissive("led_off", M.srgb(40, 34, 18), 0.0, 0.0, base=M.srgb(40, 34, 18))
+    for row, (zrow, mat) in enumerate(((26.2, g_on), (25.55, y_off), (24.9, r_on))):
+        for q in range(2):
+            disc(0.2 - q * 0.62, zrow, 0.24, mat)
+    for (zz, mat) in ((23.6, M.get("jingu_ad_red")), (21.5, M.get("jingu_navy"))):
+        am.box(U0 - 0.11, U0 - 0.07, 4.2, 5.6, zz - 0.5, zz + 0.5, mat)
     am.build("jingu_scoreboard_ads", c)
     for k, (v, w, bg, txt, fg) in enumerate(ads):
         text_obj("jingu_sb_ad%d" % k, txt, 2.0, M.get(fg), c, Vector(W(U0 - 0.4, v, 12.1)), nrm, jp=not txt.isascii(), max_width=w * 0.85)
     for k, (v, txt) in enumerate(((-3.6, "外苑に、森を残そう。"), (3.6, "AOBA HOUSE"))):
         text_obj("jingu_sb_top%d" % k, txt, 0.8, M.get("text_dark"), c, Vector(W(U0 + 0.05, v + (-1.8 if v < 0 else 1.8), 28.7)), nrm,
                  jp=not txt.isascii(), max_width=4.8)
+    # 両脇の縦の広告: 写真では濃い青に大きな縦書き。ここは架空の「アオバ」を 1 字ずつ縦に、上に小さく AOBA
     for k, v in enumerate((-11.9, 11.9)):
-        text_obj("jingu_sb_col%d" % k, "アオバ", 2.0, M.get("text_white"), c, Vector(W(U0 - 0.12, v, 20.5)), nrm, jp=True,
-                 max_width=2.4, up=(0, 0, 1))
-    # 表示部の文字(試合の得点の表示。選手名は架空)
-    led_w = M.emissive("led_white", (1.0, 1.0, 0.96, 1), 1.6, 3.0, base=M.srgb(220, 220, 215))
+        for q, ch in enumerate("アオバ"):
+            text_obj("jingu_sb_col%d_%d" % (k, q), ch, 2.0, M.get("text_white"), c, Vector(W(U0 - 0.12, v, 22.6 - q * 2.75)), nrm, jp=True)
+        text_obj("jingu_sb_colh%d" % k, "AOBA", 0.5, M.get("text_white"), c, Vector(W(U0 - 0.12, v, 25.5)), nrm, max_width=2.3)
+    # 表示部の文字(写真 042 の並び。選手名・チームの印・数は架空)
     led_o = M.emissive("led_orange", (1.0, 0.55, 0.15, 1), 1.6, 3.0, base=M.srgb(230, 130, 40))
-    text_obj("jingu_sb_inn", "一  二  三  四  五  六  七  八  九", 0.75, led_o, c, Vector(W(U0 - 0.1, 0.0, 22.6)), nrm, jp=True, max_width=12.0)
-    text_obj("jingu_sb_judge", "TIME   JUDGE   B S O", 0.6, led_o, c, Vector(W(U0 - 0.1, 1.0, 25.6)), nrm, max_width=9.0)
-    names_l = ["6 青山", "4 霞丘", "8 外苑", "3 神宮", "7 信濃", "5 千駄", "9 権田", "2 明治", "1 絵画"]
-    names_r = ["8 赤坂", "6 原宿", "4 代木", "3 四谷", "9 青葉", "5 銀杏", "7 杜野", "2 霞町", "1 星野"]
-    for k in range(9):
-        z = 25.4 - k * 1.15
-        text_obj("jingu_sb_l%d" % k, names_l[k], 0.7, led_w, c, Vector(W(U0 - 0.1, 8.4, z)), nrm, jp=True, max_width=3.6)
-        text_obj("jingu_sb_r%d" % k, names_r[k], 0.7, led_w, c, Vector(W(U0 - 0.1, -8.4, z)), nrm, jp=True, max_width=3.6)
+    T = lambda nm, txt, h, mat, v, z, **kw: text_obj("jingu_sb_" + nm, txt, h, mat, c, Vector(W(U0 - 0.1, v, z)), nrm,
+                                                    jp=not txt.isascii(), **kw)
+    T("inn", "一  二  三  四  五  六  七  八  九", 0.7, led_o, 0.3, 22.4, max_width=8.8)
+    T("judge", "TIME  JUDGE", 0.55, led_o, 3.8, 26.2, max_width=4.6)
+    T("time", "0:24", 0.55, led_o, 5.6, 25.5)
+    for q, ch in enumerate("BSO"):
+        T("bso%d" % q, ch, 0.5, led_o, 1.0, 26.2 - q * 0.65)
+    T("av", "AV", 0.5, led_o, -3.4, 26.2)
+    T("hr", "HR", 0.5, led_o, -3.4, 25.5)
+    T("tm_l1", "G", 0.7, led_w, 4.9, 23.6)
+    T("tm_l2", "A", 0.7, led_w, 4.9, 21.5)
+    for q, (txt, z) in enumerate((("3", 23.6), ("R", 22.6), ("1", 21.5))):
+        T("r%d" % q, txt, 0.75, led_o if txt == "R" else led_w, -5.2, z)
+    for side, v in (("l", 5.2), ("r", -5.2)):
+        T("pit_" + side, "PITCHES", 0.4, led_o, v, 16.6, max_width=2.2)
+    T("pit_lv", "48", 0.55, led_w, 5.2, 15.8)
+    T("pit_rv", "61", 0.55, led_w, -5.2, 15.8)
+    # 打順と守備(1 番〜9 番と投手 P の 10 行、写真 042 と同じ並び)
+    names_l = ["6 青山 翔", "4 霞丘 陸", "8 外苑 蓮", "3 神宮 湊", "7 信濃 樹", "5 千駄 颯", "9 権田 蒼", "2 明治 律", "D 杜 奏太", "P 絵画 陽"]
+    names_r = ["8 赤坂 海", "6 原宿 晴", "4 代木 旭", "3 四谷 碧", "9 青葉 隼", "5 銀杏 航", "7 杜野 朔", "2 霞町 慧", "D 星野 拓", "P 白金 遥"]
+    for k in range(10):
+        z = 25.1 - k * 1.0
+        T("l%d" % k, names_l[k], 0.62, led_w, 8.5, z, max_width=3.3)
+        T("r%d_" % k, names_r[k], 0.62, led_w, -8.5, z, max_width=3.3)
 
 
 def cf_entrance(c, R=None):
@@ -1231,7 +1301,7 @@ def cf_entrance(c, R=None):
     # 両脇の低い棟
     for sg in (-1, 1):
         v0, v1 = sorted((sg * 13.8, sg * 19.0))
-        mb.box(148.0, UO, v0, v1, 0.0, 13.8, clad)
+        mb.box(151.3, UO, v0, v1, 0.0, 13.8, clad)          # スコアボードの下の広告(u 150.5)より後ろから(写真 042 で広告の両端が見える)
     # 下の部分: 外の面 UO は z 10 まで、そこから下へ斜めに張り出して z 7 で UO + 2.6。下は鉄骨の奥の暗い入口
     mb.face(((UO, -19.0, ZS0), (UO, 19.0, ZS0), (UO + PR, 19.0, ZS1), (UO + PR, -19.0, ZS1)), clad)
     mb.face(((UO + PR, -19.0, ZS1), (UO + PR, 19.0, ZS1), (UO, 19.0, ZS1), (UO, -19.0, ZS1)), steel)
