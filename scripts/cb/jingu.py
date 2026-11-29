@@ -971,12 +971,28 @@ def _facade(c, F):
         for x0 in (0.0, L - 0.7) if i == nb - 1 else (0.0,):
             b_.box(x0, x0 + 0.7, 0.0, 0.35, 0.0, FACADE_TOP - 2.6, grey)
         # 1 階: 灰色の壁と、その上で外へ 1.9 m 張り出す灰色のひさしの帯(写真 064。TICKETS はこの帯の前の面)
-        b_.face(((0, 0, 0), (L, 0, 0), (L, 0, 4.6), (0, 0, 4.6))[::-1], grey)
+        # ひさしの下は奥まったれんがの壁で、柱の間ごとに 1 つおきに暗い入口(写真 064)
+        b_.face(((0, 0, SLAB_Z0), (L, 0, SLAB_Z0), (L, 0, 4.6), (0, 0, 4.6))[::-1], grey)
+        b_.face(((0.7, -0.4, 0), (L, -0.4, 0), (L, -0.4, SLAB_Z0), (0.7, -0.4, SLAB_Z0))[::-1], brick)
+        b_.face(((0.7, 0, SLAB_Z0), (L, 0, SLAB_Z0), (L, -0.4, SLAB_Z0), (0.7, -0.4, SLAB_Z0)), grey)
+        if i % 2 == 1:
+            dw = min(2.6, L - 1.6)
+            d0 = 0.7 + (L - 0.7 - dw) / 2
+            b_.face(((d0, -0.38, 0), (d0 + dw, -0.38, 0), (d0 + dw, -0.38, 2.7), (d0, -0.38, 2.7))[::-1], M.get("concourse_dark"))
+        b_.box(0.0, 0.7, -0.4, 0.0, 0.0, SLAB_Z0, grey)
         b_.box(-0.02, L + 0.02, 0.0, SLAB_OUT, SLAB_Z0, SLAB_Z1, grey)
         # 2〜4 階: 床の帯 0.7 m、その上にれんがの腰壁と窓。窓の有無は柱の間ごとに交互(写真 064 の並び)
         for (z0, z1) in floors[1:]:
             b_.box(0, L, 0.0, 0.2, z0, z0 + 0.7, grey)
             win = (i + int(z0)) % 3 != 0
+            if i in (0, 1):
+                # 左端の 2 本の柱の間(写真 064 の左のれんがの塔)は窓のかわりに横の羽根板(ガラリ)
+                b_.face(((0.7, 0, z0 + 0.7), (L, 0, z0 + 0.7), (L, 0, z1), (0.7, 0, z1))[::-1], brick)
+                zz = z0 + 1.0
+                while zz < z1 - 0.3:
+                    b_.box(0.8, L - 0.1, -0.02, 0.12, zz, zz + 0.12, M.get("jingu_terracotta_dark"))
+                    zz += 0.32
+                continue
             zw0, zw1 = z0 + 1.3, z1 - 0.25
             b_.face(((0.7, 0, z0 + 0.7), (L, 0, z0 + 0.7), (L, 0, zw0), (0.7, 0, zw0))[::-1], brick)
             if win:
@@ -1004,10 +1020,11 @@ def _facade(c, F):
     nrm = (p - Vector((C[0], C[1], 0))).normalized()
     nrm.z = 0
     sm = MB()
-    q = p + Vector((0, 0, 12.5))
+    q = p + Vector((0, 0, 12.3))
     side = Vector((-nrm.y, nrm.x, 0))
-    sm.face([q - side * 8.5 + Vector((0, 0, -1.25)), q + side * 8.5 + Vector((0, 0, -1.25)),
-             q + side * 8.5 + Vector((0, 0, 1.25)), q - side * 8.5 + Vector((0, 0, 1.25))][::(1 if side.cross(nrm).z > 0 else -1)],
+    # 看板は高さ 3.2 m(写真 064 で窓の段の 1.5 倍ほど)
+    sm.face([q - side * 8.5 + Vector((0, 0, -1.6)), q + side * 8.5 + Vector((0, 0, -1.6)),
+             q + side * 8.5 + Vector((0, 0, 1.6)), q - side * 8.5 + Vector((0, 0, 1.6))][::(1 if side.cross(nrm).z > 0 else -1)],
             M.get("jingu_signboard"))
     sm.build("jingu_signboard", c)
     text_obj("jingu_name", "明治神宮野球場", 1.5, M.get("text_white"), c, q + nrm * 0.05, nrm, jp=True, max_width=15.5)
@@ -1138,7 +1155,8 @@ def cf_entrance(c, R=None):
             min(a[1] for a in info), max(a[1] for a in info)))
     mb = MB(XF_UV)
     UB, UO = 151.2, 156.0                     # 背面の塔の前(スコアボードの枠の後ろ)と外の面。PLATEAU は 154 だが、スタンドの外周が中央で 155.6 まで出るので覆う
-    mb.box(UB, UO, -13.8, 13.8, 9.0, 27.0, clad)
+    ZS0, ZS1, PR = 10.0, 7.0, 2.6           # 斜めの張り出し: 上端 z 10、下端 z 7(写真 072 の比で 9.8・7.1)、外へ 2.6 m(推定)
+    mb.box(UB, UO, -13.8, 13.8, ZS0, 27.0, clad)
     # 屋上の手すりと塔屋
     mb.box(UB + 0.6, UO - 0.4, -6.0, 6.0, 27.0, 29.0, clad)
     for v in (-13.6, 13.6):
@@ -1148,38 +1166,56 @@ def cf_entrance(c, R=None):
     for sg in (-1, 1):
         v0, v1 = sorted((sg * 13.8, sg * 19.0))
         mb.box(148.0, UO, v0, v1, 0.0, 13.8, clad)
-    # 下の部分: 外の面 UO は z 9 まで、そこから下へ斜めに張り出して z 4.2 で UO + 2.6。下は開いた入口
-    mb.face(((UO, -19.0, 9.0), (UO, 19.0, 9.0), (UO + 2.6, 19.0, 4.2), (UO + 2.6, -19.0, 4.2)), clad)
-    mb.face(((UO + 2.6, -19.0, 4.2), (UO + 2.6, 19.0, 4.2), (UO, 19.0, 4.2), (UO, -19.0, 4.2)), steel)
-    mb.box(UO - 2.5, UO, -19.0, 19.0, 0.0, 4.2, M.get("concourse_dark"))
-    # 斜めの鉄骨(X 字)と黄と黒のしまの足
+    # 下の部分: 外の面 UO は z 10 まで、そこから下へ斜めに張り出して z 7 で UO + 2.6。下は鉄骨の奥の暗い入口
+    mb.face(((UO, -19.0, ZS0), (UO, 19.0, ZS0), (UO + PR, 19.0, ZS1), (UO + PR, -19.0, ZS1)), clad)
+    mb.face(((UO + PR, -19.0, ZS1), (UO + PR, 19.0, ZS1), (UO, 19.0, ZS1), (UO, -19.0, ZS1)), steel)
+    mb.box(UO - 2.5, UO, -19.0, 19.0, 0.0, ZS0, M.get("concourse_dark"))
+    # 鉄骨(写真 070・072): 前の縁の柱 3 m ごと、柱の間に X の筋かい、中ほどの横の梁、奥の建物へ戻る斜めの梁、黄と黒のしまの足
     for k in range(-6, 7):
         v = k * 3.0
-        mb.bar((UO + 3.4, v - 1.5, 0.0), (UO + 2.2, v + 1.5, 4.0), 0.22, 0.22, steel)
-        mb.bar((UO + 3.4, v + 1.5, 0.0), (UO + 2.2, v - 1.5, 4.0), 0.22, 0.22, steel)
-        mb.box(UO + 3.2, UO + 3.7, v - 1.8, v - 1.2, 0.0, 0.9, M.get("jingu_ad_yellow"))
-    # 板張りの横の目地(写真 072 で塔の面に 2.4 m ごと)と、鉄骨の中ほどの横の梁
+        mb.bar((UO + PR + 0.4, v, 0.0), (UO + PR - 0.1, v, ZS1), 0.25, 0.25, steel)
+        mb.bar((UO + PR - 0.1, v, ZS1 - 0.3), (UO + 0.2, v, 3.0), 0.18, 0.18, steel)
+        mb.box(UO + PR + 0.1, UO + PR + 0.7, v - 0.3, v + 0.3, 0.0, 1.2, M.get("jingu_ad_yellow"))
+        for q in range(3):
+            mb.box(UO + PR + 0.08, UO + PR + 0.72, v - 0.32, v + 0.32, 0.15 + q * 0.4, 0.3 + q * 0.4, M.get("black"))
+        if k < 6:
+            mb.bar((UO + PR + 0.3, v, 0.8), (UO + PR, v + 3.0, ZS1 - 0.2), 0.14, 0.14, steel)
+            mb.bar((UO + PR + 0.3, v + 3.0, 0.8), (UO + PR, v, ZS1 - 0.2), 0.14, 0.14, steel)
+    mb.box(UO + PR - 0.1, UO + PR + 0.2, -19.0, 19.0, 3.4, 3.7, steel)
+    # 板張りの横の目地(写真 072 で塔の面に 2.4 m ごと)
     for k in range(1, 8):
-        z = 9.0 + 2.4 * k
-        mb.box(UO, UO + 0.04, -13.8, 13.8, z - 0.05, z + 0.05, steel)
-    mb.box(UO + 2.6, UO + 2.9, -19.0, 19.0, 2.0, 2.3, steel)
+        z = ZS0 + 2.4 * k
+        if z < 27.0:
+            mb.box(UO, UO + 0.04, -13.8, 13.8, z - 0.05, z + 0.05, steel)
     mb.build("jingu_cf_entrance", c)
     nrm = Vector((U[0], U[1], 0.0))
     text_obj("jingu_cf_name", "明治神宮野球場", 2.4, M.get("text_white"), c, Vector(W(UO + 0.05, 0.0, 22.6)), nrm, jp=True, max_width=17.5)
-    # 斜めの帯の文字(下が外へ出た斜めの面に沿って。面の外向きは外と上、文字の上は面に沿って上)
-    n2 = Vector((U[0] * 0.879, U[1] * 0.879, 0.476))
-    up2 = (-U[0] * 0.476, -U[1] * 0.476, 0.879)
-    for (v, z, txt, h) in ((0.0, 7.6, "外 野 中 央", 1.3), (-7.0, 5.7, "←── 一塁", 0.85), (7.0, 5.7, "三塁 ──→", 0.85)):
-        uu = UO + (9.0 - z) / 4.8 * 2.6
+    # 斜めの帯の文字(面の外向きは外と上、文字の上は面に沿って上)。写真 072 で「外野中央」は z 8.5、矢印の行は z 7.4
+    L = math.hypot(ZS0 - ZS1, PR)
+    no, nu = (ZS0 - ZS1) / L, PR / L
+    n2 = Vector((U[0] * no, U[1] * no, nu))
+    up2 = (-U[0] * nu, -U[1] * nu, no)
+    for (v, z, txt, h) in ((0.0, 8.7, "外 野 中 央", 1.1), (-7.0, 7.65, "←── 一塁", 0.7), (7.0, 7.65, "三塁 ──→", 0.7)):
+        uu = UO + (ZS0 - z) / (ZS0 - ZS1) * PR
         text_obj("jingu_cf_t%d" % int(v + 10), txt, h, M.get("text_white"), c, Vector(W(uu, v, z)) + n2 * 0.04, n2, jp=True, up=up2)
-    # ゲートの札(丸い球場図と青い矢印、写真 070)
+    # ゲートの札(丸い球場図と青い矢印、写真 070・072): 張り出しの下、z 5.4 を中心に
     gm = MB(XF_UV)
-    for i in range(24):
-        a0, a1 = 2 * math.pi * i / 24, 2 * math.pi * (i + 1) / 24
-        gm.face(((UO + 2.7, 0.0, 3.2), (UO + 2.7, 1.1 * math.cos(a0), 3.2 + 1.1 * math.sin(a0)), (UO + 2.7, 1.1 * math.cos(a1), 3.2 + 1.1 * math.sin(a1))), M.get("sign_white"))
-        gm.face(((UO + 2.75, 0.0, 3.2), (UO + 2.75, 0.8 * math.cos(a0), 3.2 + 0.8 * math.sin(a0)), (UO + 2.75, 0.8 * math.cos(a1), 3.2 + 0.8 * math.sin(a1))), M.get("jingu_turf"))
+    ZG, RG = 5.4, 1.3
+    xg = UO + PR + 0.45
+    for i in range(32):
+        a0, a1 = 2 * math.pi * i / 32, 2 * math.pi * (i + 1) / 32
+        gm.face(((xg, 0.0, ZG), (xg, RG * math.cos(a0), ZG + RG * math.sin(a0)), (xg, RG * math.cos(a1), ZG + RG * math.sin(a1))), M.get("sign_white"))
+        gm.face(((xg + 0.05, 0.0, ZG), (xg + 0.05, 0.95 * math.cos(a0), ZG + 0.95 * math.sin(a0)), (xg + 0.05, 0.95 * math.cos(a1), ZG + 0.95 * math.sin(a1))), M.get("sign_blue"))
+    # 球場図(緑の扇とダイヤ)
+    fan = [(0.0, ZG - 0.75)] + [(0.8 * math.cos(a), ZG - 0.75 + 0.8 * math.sin(a) * 1.6) for a in [math.radians(45 + 90 * q / 12) for q in range(13)]]
+    gm.face([(xg + 0.1, y, z) for (y, z) in fan], M.get("jingu_turf"))
     for sg in (-1, 1):
-        gm.face(((UO + 2.7, sg * 1.5, 2.7), (UO + 2.7, sg * 3.6, 2.7), (UO + 2.7, sg * 4.1, 3.2), (UO + 2.7, sg * 3.6, 3.7), (UO + 2.7, sg * 1.5, 3.7))[::(1 if sg > 0 else -1)], M.get("sign_blue"))
+        gm.face(((xg, sg * 1.5, ZG - 0.45), (xg, sg * 3.7, ZG - 0.45), (xg, sg * 4.2, ZG), (xg, sg * 3.7, ZG + 0.45), (xg, sg * 1.5, ZG + 0.45))[::(1 if sg > 0 else -1)], M.get("sign_blue"))
+        for r in range(3):
+            for q in range(3):
+                y0 = sg * (1.75 + q * 0.62)
+                gm.face(((xg + 0.03, y0, ZG + 0.25 - r * 0.27), (xg + 0.03, y0 + sg * 0.48, ZG + 0.25 - r * 0.27),
+                         (xg + 0.03, y0 + sg * 0.48, ZG + 0.05 - r * 0.27), (xg + 0.03, y0, ZG + 0.05 - r * 0.27))[::(1 if sg > 0 else -1)], M.get("sign_white"))
     gm.build("jingu_cf_gate_sign", c)
     # 入口の前の歩道の街灯 3 本(写真 070: 細い柱に四角い灯具)。夜は下を照らす面の光
     from .lights import _area
